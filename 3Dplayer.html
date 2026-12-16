@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 資安：CSP 只允許從指定來源載入程式、模型與字型 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>星潮寶石獵人</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;900&display=swap">
+<style>
+:root{--bg:#06132a;--ink:#eef6ff;--teal:#19d3c5;--pink:#ff5c8a;--gold:#ffc94a;--card:rgba(6,19,42,.92)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;cursor:crosshair}
+video{display:none}
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(3,9,22,.55);z-index:5}
+.ov[hidden]{display:none}
+.card{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--card);border:1px solid rgba(25,211,197,.35);border-radius:20px;padding:24px 24px 18px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{margin:0;font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:900;color:#fff}
+h2{margin:0 0 12px;font-size:28px;font-weight:900}
+.sub{margin:8px 0 18px;color:#b8cce6}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+button,select{font:inherit;min-height:44px;border-radius:12px;border:0;padding:0 18px;cursor:pointer}
+button{background:#18365f;color:#fff;font-weight:700}
+button.main{background:var(--teal);color:#032a2a}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+select{background:#0f2747;color:#fff;font-size:16px}
+label{display:flex;align-items:center;gap:10px;margin:8px 0;flex-wrap:wrap}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--teal)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--teal)}
+details{margin-top:14px;background:rgba(25,211,197,.08);border-radius:12px;padding:10px 14px}
+summary{cursor:pointer;font-weight:700;color:var(--teal)}
+details ul{margin:8px 0 2px;padding-left:20px;color:#c9d8ec;font-size:15px}
+#status{min-height:24px;color:var(--gold);margin-top:6px}
+#status.err{color:#ff8fa3}
+#best{color:#b8cce6;font-size:14px}
+#camOn{position:fixed;right:14px;bottom:44px;z-index:4;display:flex;align-items:center;gap:8px;background:rgba(4,12,28,.75);border-radius:999px;padding:4px 6px 4px 14px;font-size:14px}
+#camOn[hidden]{display:none}
+#camOn i{width:10px;height:10px;border-radius:50%;background:#ff3b5c;box-shadow:0 0 8px #ff3b5c}
+#camOn button{min-height:34px;padding:0 12px;font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<video id="vid" playsinline muted></video>
+
+<!-- 開始畫面 -->
+<div class="ov" id="start">
+  <div class="card">
+    <h1>星潮寶石獵人</h1>
+    <p class="sub">伸出食指指向畫面上的寶石，停住就能抓起來。找到每一關指定的寶石就過關！</p>
+    <div class="row">
+      <button class="main" id="btnCam">開啟攝影機開始</button>
+      <button id="btnMouse">用滑鼠／觸控試玩</button>
+    </div>
+    <div id="status" role="status"></div>
+    <label>難度
+      <select id="selDiff"><option value="easy">簡單（寶石大、慢）</option><option value="normal">一般</option><option value="hard">挑戰（寶石小、快）</option></select>
+    </label>
+    <label>停留抓取時間 <input type="range" id="rngDwell" min="0.3" max="1.5" step="0.1"> <b id="lblDwell"></b></label>
+    <label><input type="checkbox" id="chkSound"> 音效</label>
+    <label><input type="checkbox" id="chkPrev"> 顯示鏡頭小視窗</label>
+    <div id="best"></div>
+    <details>
+      <summary>隱私與安全說明</summary>
+      <ul>
+        <li>鏡頭畫面只在這台電腦的瀏覽器內辨識手部，不錄影、不上傳、不存檔。</li>
+        <li>按下「開啟攝影機」才會請求權限，右下角紅點代表鏡頭使用中，可隨時按「停止」。</li>
+        <li>辨識套件鎖定版本（MediaPipe 0.10.21），並以 CSP 限制只能從指定網址載入。</li>
+        <li>本機只保存設定、最高分與校正值（localStorage），不含影像。</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<!-- 暫停選單 -->
+<div class="ov" id="pause" hidden>
+  <div class="card">
+    <h2>暫停</h2>
+    <div class="row"><button class="main" id="btnResume">繼續（P）</button><button id="btnHome">回主選單</button></div>
+    <div class="row" id="camTools"><button id="btnCalib">投影校正（C）</button><button id="btnClearCalib">清除校正</button><button id="btnStop">停止攝影機</button></div>
+    <label id="camPick">攝影機來源 <select id="selCam"></select></label>
+    <p class="sub" style="font-size:14px;margin-bottom:0">按鍵：N 下一關 · R 重來本關 · C 校正 · M 左右鏡像 · V 鏡頭小視窗 · F 全螢幕 · P／Esc 暫停</p>
+  </div>
+</div>
+
+<div id="camOn" hidden><i></i>鏡頭使用中（僅本機運算）<button id="btnStop2">停止</button></div>
+
+<script type="module">
+{
+// ===== 外部套件設定（鎖定版本；要自架可改成 './mediapipe' 與 './hand_landmarker.task'）=====
+const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), video = $('vid');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const FONT = '"Noto Sans TC",system-ui,sans-serif';
+
+// ===== 寶石種類：顏色＋形狀雙重區分（色弱也分得出來）=====
+const TYPES = [
+  { name: '星星', c1: '#fff3a3', c2: '#ffb800', shape: 'star' },
+  { name: '鑽石', c1: '#c9f6ff', c2: '#19a8ff', shape: 'diamond' },
+  { name: '愛心', c1: '#ffd0e4', c2: '#ff4f9a', shape: 'heart' },
+  { name: '六角晶', c1: '#c8ffd9', c2: '#16c784', shape: 'hex' },
+  { name: '月亮', c1: '#e6d6ff', c2: '#8a5cff', shape: 'moon' },
+];
+const DIFF = {
+  easy:   { size: 1.2,  speed: 0.6,  time: 60 },
+  normal: { size: 1.0,  speed: 1.0,  time: 45 },
+  hard:   { size: 0.85, speed: 1.45, time: 35 },
+};
+const CAL = [[.12, .15], [.88, .15], [.88, .85], [.12, .85]]; // 校正點（螢幕比例）
+
+// ===== 設定存取（localStorage 失敗也能玩）=====
+const KEY = 'gemHunter.v1';
+const cfg = { diff: 'normal', dwell: 0.7, sound: true, preview: true, mirror: true, H: null, best: 0 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
+
+// ===== 遊戲狀態 =====
+const S = { state: 'menu', input: 'mouse', level: 1, score: 0, combo: 0, need: 3, got: 0, target: 0,
+  time: 45, intro: 0, wait: 0, gems: [], parts: [], pops: [], banner: null, hover: null, dwell: 0, paused: false, calib: null };
+const cur = { x: -999, y: -999, last: -1e9, pinch: false, grab: false, raw: null, rawT: -1e9 };
+
+// ===== 畫布尺寸與背景 =====
+let W = 0, H = 0, DPR = 1, R = 60, bg = null, sprites = {};
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR | 0; cv.height = H * DPR | 0;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  R = clamp(Math.min(W, H) * 0.075, 34, 92) * DIFF[cfg.diff].size;
+  sprites = {};
+  buildBg();
+  const f = field();
+  for (const g of S.gems) { g.x = clamp(g.x, f.l + R, f.r - R); g.y = clamp(g.y, f.t + R, f.b - R); }
+}
+const field = () => ({ l: 16, r: W - 16, t: 96, b: H - 52 });
+
+function buildBg() {
+  bg = document.createElement('canvas');
+  bg.width = cv.width; bg.height = cv.height;
+  const g = bg.getContext('2d'); g.scale(DPR, DPR);
+  const lg = g.createLinearGradient(0, 0, 0, H);
+  lg.addColorStop(0, '#040b1d'); lg.addColorStop(1, '#0b2c4d');
+  g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 180; i++) { // 星點
+    g.fillStyle = `rgba(255,255,255,${rand(.15, .7)})`;
+    g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(.4, 1.6), 0, 7); g.fill();
+  }
+}
+
+// ===== 寶石外形與預先繪製（省效能）=====
+function shapePath(g, sh, r) {
+  g.beginPath();
+  if (sh === 'star') {
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .46 : r; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  } else if (sh === 'diamond') {
+    g.moveTo(-r * .62, -r * .5); g.lineTo(r * .62, -r * .5); g.lineTo(r * .95, -r * .08); g.lineTo(0, r * .9); g.lineTo(-r * .95, -r * .08);
+  } else if (sh === 'heart') {
+    g.moveTo(0, r * .85);
+    g.bezierCurveTo(-r * 1.25, -r * .05, -r * .6, -r * 1.05, 0, -r * .42);
+    g.bezierCurveTo(r * .6, -r * 1.05, r * 1.25, -r * .05, 0, r * .85);
+  } else if (sh === 'hex') {
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * r * .92, Math.sin(a) * r * .92); }
+  } else { // 月牙：外圓左半 + 內圓左緣
+    const cx = -r * .2, d = r * .62, y = Math.sqrt(r * r - d * d / 4), th = Math.atan2(y, d / 2);
+    g.arc(cx, 0, r, th, 2 * Math.PI - th, false);
+    g.arc(cx + d, 0, r, Math.atan2(-y, -d / 2), Math.atan2(y, -d / 2), true);
+  }
+  g.closePath();
+}
+function sprite(t) {
+  if (sprites[t]) return sprites[t];
+  const m = R * 1.6, c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(m * 2 * DPR);
+  const g = c.getContext('2d'); g.scale(DPR, DPR); g.translate(m, m);
+  const T = TYPES[t];
+  const rg = g.createRadialGradient(0, 0, R * .3, 0, 0, R * 1.55); // 光暈
+  rg.addColorStop(0, T.c2 + '88'); rg.addColorStop(1, T.c2 + '00');
+  g.fillStyle = rg; g.beginPath(); g.arc(0, 0, R * 1.55, 0, 7); g.fill();
+  shapePath(g, T.shape, R);
+  const lg = g.createLinearGradient(-R, -R, R, R); lg.addColorStop(0, T.c1); lg.addColorStop(1, T.c2);
+  g.fillStyle = lg; g.fill();
+  g.lineWidth = Math.max(2, R * .06); g.strokeStyle = 'rgba(255,255,255,.85)'; g.stroke();
+  g.save(); shapePath(g, T.shape, R); g.clip(); // 高光
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(-R * .3, -R * .45, R * .55, R * .26, -.5, 0, 7); g.fill();
+  g.restore();
+  return sprites[t] = c;
+}
+function drawGem(t, x, y, sc = 1, alpha = 1) {
+  const m = R * 1.6 * sc;
+  ctx.globalAlpha = alpha; ctx.drawImage(sprite(t), x - m, y - m, m * 2, m * 2); ctx.globalAlpha = 1;
+}
+
+// ===== 音效（WebAudio 合成，不需音檔）=====
+let AC = null;
+function unlockAudio() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} }
+function snd(k) {
+  if (!cfg.sound || !AC) return;
+  const seq = { ok: [[880, 0], [1320, .07]], no: [[220, 0], [160, .1]], win: [[523, 0], [659, .12], [784, .24], [1047, .36]], step: [[990, 0]] }[k];
+  const t0 = AC.currentTime;
+  for (const [f, dt] of seq) {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = k === 'no' ? 'square' : 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t0 + dt);
+    g.gain.exponentialRampToValueAtTime(k === 'no' ? .04 : .16, t0 + dt + .015);
+    g.gain.exponentialRampToValueAtTime(.0001, t0 + dt + .25);
+    o.connect(g).connect(AC.destination); o.start(t0 + dt); o.stop(t0 + dt + .28);
+  }
+}
+
+// ===== 關卡流程 =====
+function gemCount() {
+  const f = field(), area = (f.r - f.l) * (f.b - f.t);
+  return clamp(Math.min(4 + S.level, 10), 4, Math.max(4, Math.floor(area / (R * R * 10))));
+}
+function spawn(forceTarget) {
+  const f = field(); let x, y;
+  for (let i = 0; i < 30; i++) {
+    x = rand(f.l + R, f.r - R); y = rand(f.t + R, f.b - R);
+    if (S.gems.every(g => Math.hypot(g.x - x, g.y - y) > R * 2.4) && Math.hypot(cur.x - x, cur.y - y) > R * 2) break;
+  }
+  let t = S.target;
+  if (!forceTarget && Math.random() > .3) { do { t = Math.random() * TYPES.length | 0; } while (t === S.target); }
+  const sp = rand(28, 58) * DIFF[cfg.diff].speed * (1 + (S.level - 1) * .1) * Math.min(W, H) / 800, a = rand(0, 6.283);
+  S.gems.push({ t, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, ph: rand(0, 6.3), age: 0, cd: 0, shake: 0, dy: y });
+}
+function fillGems() {
+  while (S.gems.length < gemCount()) {
+    const tg = S.gems.filter(g => g.t === S.target).length;
+    spawn(S.state === 'play' && tg < 2);
+  }
+}
+function startLevel(lv) {
+  const prev = S.target;
+  S.level = lv; S.state = 'play'; S.combo = 0; S.got = 0;
+  do { S.target = Math.random() * TYPES.length | 0; } while (S.target === prev && lv > 1);
+  S.need = Math.min(3 + Math.floor((lv - 1) / 2), 8);
+  S.time = DIFF[cfg.diff].time; S.intro = 1.8;
+  S.gems = []; S.hover = null; S.dwell = 0;
+  fillGems();
+  S.banner = { t: `第 ${lv} 關`, s: `收集 ${S.need} 個${TYPES[S.target].name}`, life: 1.8, max: 1.8, gem: S.target };
+}
+function newGame() { S.score = 0; startLevel(1); }
+function finish(win) {
+  if (win) {
+    const bonus = Math.ceil(S.time) * 10; S.score += bonus; snd('win');
+    for (let i = 0; i < 5; i++) burst(rand(W * .2, W * .8), rand(H * .3, H * .7), TYPES[i % 5]);
+    S.banner = { t: '過關！', s: `剩餘時間獎勵 +${bonus}`, life: 2.6, max: 2.6 };
+    S.state = 'clear';
+  } else {
+    S.banner = { t: '時間到！', s: '再挑戰一次這一關', life: 2.6, max: 2.6 };
+    S.state = 'fail';
+  }
+  if (S.score > cfg.best) { cfg.best = S.score; save(); }
+  S.wait = 2.6;
+}
+
+// ===== 特效 =====
+function burst(x, y, T) {
+  for (let i = 0; i < 26; i++) {
+    const a = rand(0, 6.283), v = rand(80, 340);
+    S.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.5, 1), max: 1, c: [T.c1, T.c2, '#fff'][i % 3], r: rand(2, 5) });
+  }
+  S.parts.push({ ring: 1, x, y, life: .5, max: .5, c: T.c1 });
+  if (S.parts.length > 600) S.parts.splice(0, S.parts.length - 600);
+}
+const pop = (x, y, t, c) => S.pops.push({ x, y, t, c, life: 1 });
+
+// ===== 抓取判定 =====
+function grab(g) {
+  const T = TYPES[g.t];
+  if (g.t === S.target) {
+    S.combo++;
+    const pts = 100 + (S.combo - 1) * 20;
+    S.score += pts; S.got++;
+    burst(g.x, g.dy, T); pop(g.x, g.dy - R, '+' + pts, T.c1); snd('ok');
+    S.gems.splice(S.gems.indexOf(g), 1);
+    if (S.got >= S.need) finish(true);
+  } else {
+    S.combo = 0; g.cd = 1; g.shake = .45; g.vx *= -1; g.vy *= -1;
+    pop(g.x, g.dy - R, `這是${T.name}`, '#ff8fa3'); snd('no');
+  }
+  S.hover = null; S.dwell = 0;
+}
+
+// ===== 投影校正：4 點透視轉換（鏡頭座標 → 螢幕比例）=====
+function solve(A, b) { // 高斯消去法
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-10) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = solve(A, b);
+  return h ? [...h, 1] : null;
+}
+const applyH = (h, x, y) => { const w = h[6] * x + h[7] * y + h[8]; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; };
+function camToScreen(x, y) {
+  if (cfg.H) { const [u, v] = applyH(cfg.H, x, y); return [u * W, v * H]; }
+  const u = clamp(((cfg.mirror ? 1 - x : x) - .1) / .8, 0, 1), v = clamp((y - .1) / .8, 0, 1); // 未校正：中央 80% 對應全螢幕
+  return [u * W, v * H];
+}
+function startCalib() {
+  if (S.input !== 'cam') { S.banner = { t: '需要攝影機', s: '用攝影機模式才能做投影校正', life: 2, max: 2 }; return; }
+  setPause(false);
+  S.calib = { i: 0, hold: 0, anchor: null, acc: [], pts: [], back: S.state };
+  S.state = 'calib';
+}
+function updateCalib(dt, now) {
+  const C = S.calib;
+  if (!cur.raw || now - cur.rawT > 300) { C.anchor = null; C.hold = 0; C.acc = []; return; }
+  const [x, y] = cur.raw;
+  if (C.anchor && Math.hypot(x - C.anchor[0], y - C.anchor[1]) < .03) { C.hold += dt; C.acc.push([x, y]); }
+  else { C.anchor = [x, y]; C.hold = 0; C.acc = []; }
+  if (C.hold >= 1.5) {
+    const n = C.acc.length;
+    C.pts.push([C.acc.reduce((s, p) => s + p[0], 0) / n, C.acc.reduce((s, p) => s + p[1], 0) / n]);
+    C.i++; C.anchor = null; C.hold = 0; C.acc = []; snd('step');
+    if (C.i === 4) {
+      const h = homography(C.pts, CAL);
+      if (h) { cfg.H = h; save(); S.banner = { t: '校正完成', s: '手指位置已對齊投影畫面', life: 2, max: 2 }; snd('win'); }
+      else S.banner = { t: '校正失敗', s: '四個點太接近，請按 C 重來', life: 2.5, max: 2.5 };
+      S.state = C.back; S.calib = null;
+    }
+  }
+}
+
+// ===== 攝影機與手部辨識 =====
+let stream = null, hl = null, lastVT = -1, lastLm = null, fps = 0, fpsN = 0, fpsT = 0;
+const status = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
+async function startCamera(deviceId) {
+  if (!window.isSecureContext) throw new Error('INSECURE');
+  stopCamera();
+  status('正在開啟攝影機…');
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+                    : { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+  });
+  video.srcObject = stream; await video.play();
+  $('camOn').hidden = false;
+  if (!hl) {
+    status('正在載入手部辨識模型（第一次約 5–15 秒）…');
+    const { FilesetResolver, HandLandmarker } = await import(MP_BASE + '/vision_bundle.mjs');
+    const fs = await FilesetResolver.forVisionTasks(MP_BASE + '/wasm');
+    const opt = d => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate: d }, runningMode: 'VIDEO', numHands: 1,
+      minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
+    try { hl = await HandLandmarker.createFromOptions(fs, opt('GPU')); }
+    catch (e) { hl = await HandLandmarker.createFromOptions(fs, opt('CPU')); } // 沒 GPU 時改用 CPU
+  }
+  listCams();
+  status('');
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop()); // 釋放鏡頭
+  stream = null; video.srcObject = null; lastLm = null;
+  $('camOn').hidden = true;
+}
+async function listCams() {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const curId = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+    const sel = $('selCam'); sel.textContent = '';
+    cams.forEach((c, i) => { const o = document.createElement('option'); o.value = c.deviceId; o.textContent = c.label || `攝影機 ${i + 1}`; o.selected = c.deviceId === curId; sel.append(o); });
+  } catch (e) {}
+}
+function camError(e) {
+  const n = e?.name || e?.message;
+  const msg = n === 'INSECURE' ? '需在 https 或 localhost 開啟才能用攝影機（例如 GitHub Pages）。'
+    : n === 'NotAllowedError' ? '攝影機權限被拒絕：請點網址列的相機圖示改成「允許」後再試。'
+    : n === 'NotFoundError' ? '找不到攝影機，請確認已接上。'
+    : n === 'NotReadableError' ? '攝影機被其他程式占用，請先關閉視訊軟體。'
+    : '模型或攝影機載入失敗，請檢查網路後重試；也可以先用滑鼠試玩。';
+  status(msg, true); stopCamera(); S.input = 'mouse';
+}
+function detect(now) {
+  if (!hl || !stream || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  let r; try { r = hl.detectForVideo(video, now); } catch (e) { return; }
+  fpsN++;
+  if (!r.landmarks?.length) { lastLm = null; return; }
+  const lm = r.landmarks[0]; lastLm = lm;
+  const tip = lm[8];
+  cur.raw = [tip.x, tip.y]; cur.rawT = now;
+  const [sx, sy] = camToScreen(tip.x, tip.y);
+  const a = cur.last < now - 400 ? 1 : .5; // 平滑，減少抖動
+  cur.x += (sx - cur.x) * a; cur.y += (sy - cur.y) * a; cur.last = now;
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const p = d(lm[4], lm[8]) / (d(lm[0], lm[9]) || 1) < .32; // 捏合手勢
+  if (p && !cur.pinch) cur.grab = true;
+  cur.pinch = p;
+}
+
+// ===== 主迴圈 =====
+let tPrev = performance.now(), clock = 0;
+function loop(now) {
+  const dt = Math.min(.05, (now - tPrev) / 1000); tPrev = now;
+  if (now - fpsT > 1000) { fps = fpsN; fpsN = 0; fpsT = now; }
+  detect(now);
+  if (!S.paused) update(dt, now);
+  render(now);
+  requestAnimationFrame(loop);
+}
+function update(dt, now) {
+  clock += dt;
+  if (S.state === 'calib') { updateCalib(dt, now); return; }
+  const f = field();
+  for (const g of S.gems) { // 移動與反彈
+    g.age += dt; g.cd = Math.max(0, g.cd - dt); g.shake = Math.max(0, g.shake - dt);
+    g.x += g.vx * dt; g.y += g.vy * dt;
+    if (g.x < f.l + R) { g.x = f.l + R; g.vx = Math.abs(g.vx); } else if (g.x > f.r - R) { g.x = f.r - R; g.vx = -Math.abs(g.vx); }
+    if (g.y < f.t + R) { g.y = f.t + R; g.vy = Math.abs(g.vy); } else if (g.y > f.b - R) { g.y = f.b - R; g.vy = -Math.abs(g.vy); }
+    g.dy = g.y + Math.sin(clock * 1.6 + g.ph) * R * .08 + Math.sin(g.shake * 40) * 6 * (g.shake > 0);
+  }
+  if (S.state === 'menu') { fillGems(); }
+  if (S.state === 'play') {
+    if (S.intro > 0) S.intro -= dt;
+    else {
+      S.time -= dt;
+      const vis = now - cur.last < 400;
+      let best = null, bd = R * 1.15;
+      if (vis) for (const g of S.gems) { const d = Math.hypot(g.x - cur.x, g.dy - cur.y); if (d < bd && g.cd === 0 && g.age > .3) { bd = d; best = g; } }
+      if (best !== S.hover) { S.hover = best; S.dwell = 0; } else if (best) S.dwell += dt;
+      if (best && (S.dwell >= cfg.dwell || cur.grab)) grab(best);
+      if (S.state === 'play' && S.time <= 0) { S.time = 0; finish(false); }
+    }
+    if (S.state === 'play') fillGems();
+  }
+  cur.grab = false;
+  if (S.state === 'clear' || S.state === 'fail') {
+    S.wait -= dt;
+    if (S.wait <= 0) startLevel(S.state === 'clear' ? S.level + 1 : S.level);
+  }
+  for (const p of S.parts) { p.life -= dt; if (!p.ring) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .96; p.vy *= .96; } }
+  S.parts = S.parts.filter(p => p.life > 0);
+  for (const p of S.pops) { p.life -= dt; p.y -= 50 * dt; }
+  S.pops = S.pops.filter(p => p.life > 0);
+  if (S.banner && (S.banner.life -= dt) <= 0) S.banner = null;
+}
+
+// ===== 繪圖 =====
+const AUR = ['rgba(25,211,197,.07)', 'rgba(120,90,255,.06)', 'rgba(255,92,138,.045)'];
+function render(now) {
+  ctx.drawImage(bg, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter'; // 星潮極光
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath(); ctx.moveTo(0, H);
+    const base = H * (.38 + k * .17), amp = H * .05;
+    for (let i = 0; i <= 24; i++) { const x = W * i / 24; ctx.lineTo(x, base + Math.sin(i / 24 * 6 + clock * (.3 + k * .15) + k * 2) * amp); }
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = AUR[k]; ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  for (const g of S.gems) { // 寶石
+    const sc = Math.min(1, g.age / .3) * (g === S.hover ? 1.12 : 1);
+    drawGem(g.t, g.x, g.dy, sc, g.cd > 0 ? .55 : 1);
+    if (g.shake > 0) { ctx.strokeStyle = '#ff5c7a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(g.x, g.dy, R * 1.1, 0, 7); ctx.stroke(); }
+  }
+  if (S.hover && S.dwell > 0) { // 停留進度環
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(S.hover.x, S.hover.dy, R * 1.25, -Math.PI / 2, -Math.PI / 2 + 6.283 * Math.min(1, S.dwell / cfg.dwell)); ctx.stroke();
+  }
+  for (const p of S.parts) { // 粒子
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    if (p.ring) { ctx.strokeStyle = p.c; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, R * (1.6 - p.life / p.max), 0, 7); ctx.stroke(); }
+    else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of S.pops) { ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.c; ctx.font = `900 ${Math.round(R * .45)}px ${FONT}`; ctx.fillText(p.t, p.x, p.y); }
+  ctx.globalAlpha = 1;
+
+  if (S.state !== 'menu') hud();
+  if (S.state === 'calib') drawCalib(now);
+  if (S.banner) drawBanner();
+  if (cfg.preview && stream && S.state !== 'menu') drawPreview();
+  if (now - cur.last < 400) { // 指尖游標
+    ctx.fillStyle = cur.pinch ? 'rgba(255,201,74,.9)' : 'rgba(25,211,197,.35)';
+    ctx.beginPath(); ctx.arc(cur.x, cur.y, 16, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cur.x, cur.y, 16, 0, 7); ctx.stroke();
+  }
+}
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function hud() {
+  const narrow = W < 640, fs = narrow ? 18 : 24;
+  ctx.fillStyle = 'rgba(4,12,28,.6)'; rrect(12, 10, W - 24, 64, 16); ctx.fill();
+  ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.font = `900 ${fs}px ${FONT}`; ctx.textAlign = 'left';
+  ctx.fillText(`第 ${S.level} 關`, 28, 42);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${S.score}`, W - 28, 42);
+  if (S.combo > 1 && !narrow) { ctx.fillStyle = '#ffc94a'; ctx.font = `900 18px ${FONT}`; ctx.fillText(`連擊 ×${S.combo}`, W - 40 - ctx.measureText(String(S.score)).width - 30, 42); }
+  // 目標寶石與進度
+  const ic = narrow ? 13 : 16, cx = W / 2;
+  const sr = R; const m = sr * 1.6, k = ic / sr;
+  ctx.drawImage(sprite(S.target), cx - (narrow ? 70 : 110) - m * k, 42 - m * k, m * 2 * k, m * 2 * k);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `900 ${fs}px ${FONT}`;
+  ctx.fillText(`${narrow ? '' : '收集'}${TYPES[S.target].name} ${S.got}/${S.need}`, cx - (narrow ? 50 : 86), 42);
+  // 時間條
+  const tot = DIFF[cfg.diff].time, pct = clamp(S.time / tot, 0, 1);
+  ctx.fillStyle = 'rgba(255,255,255,.15)'; rrect(12, 80, W - 24, 8, 4); ctx.fill();
+  ctx.fillStyle = S.time < 10 ? '#ff5c8a' : '#19d3c5'; rrect(12, 80, (W - 24) * pct, 8, 4); ctx.fill();
+  // 底部提示
+  ctx.textAlign = 'center'; ctx.font = `500 ${narrow ? 14 : 16}px ${FONT}`; ctx.fillStyle = 'rgba(238,246,255,.8)';
+  const hint = S.input === 'cam' ? '伸出食指指向寶石並停住；捏合拇指與食指可立即抓取' : '游標移到寶石上停住，或直接點一下';
+  ctx.fillText(narrow ? hint : `${hint}　·　P 暫停　N 下一關　C 校正　F 全螢幕`, W / 2, H - 22);
+  if (S.input === 'cam') { ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(238,246,255,.55)'; ctx.font = `500 13px ${FONT}`; ctx.fillText(`${fps} fps${cfg.H ? ' · 已校正' : ''}`, 16, H - 22); }
+}
+function drawBanner() {
+  const b = S.banner, a = Math.min(1, b.life * 3, (b.max - b.life) * 4 + .2);
+  ctx.globalAlpha = a; ctx.fillStyle = 'rgba(4,12,28,.75)';
+  const w = Math.min(W - 32, 560), h = 150; rrect(W / 2 - w / 2, H / 2 - h / 2, w, h, 24); ctx.fill();
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.min(52, W / 9)}px ${FONT}`;
+  ctx.fillText(b.t, W / 2, H / 2 - 22);
+  ctx.fillStyle = '#ffc94a'; ctx.font = `700 ${Math.min(24, W / 18)}px ${FONT}`; ctx.fillText(b.s, W / 2, H / 2 + 32);
+  ctx.globalAlpha = 1;
+}
+function drawCalib(now) {
+  const C = S.calib;
+  ctx.fillStyle = 'rgba(2,6,16,.7)'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.min(30, W / 16)}px ${FONT}`;
+  ctx.fillText(`投影校正 ${C.i + 1}/4`, W / 2, H / 2 - 20);
+  ctx.font = `500 ${Math.min(18, W / 26)}px ${FONT}`; ctx.fillStyle = '#c9d8ec';
+  ctx.fillText('把食指指尖放在發光圓圈正中央，停住不動約 2 秒（Esc 取消）', W / 2, H / 2 + 18);
+  CAL.forEach(([u, v], i) => {
+    const x = u * W, y = v * H, on = i === C.i;
+    ctx.strokeStyle = i < C.i ? '#19d3c5' : on ? '#ffc94a' : 'rgba(255,255,255,.25)';
+    ctx.lineWidth = on ? 5 : 3; ctx.beginPath(); ctx.arc(x, y, 34, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y); ctx.moveTo(x, y - 12); ctx.lineTo(x, y + 12); ctx.stroke();
+    if (on && C.hold > 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, 46, -Math.PI / 2, -Math.PI / 2 + 6.283 * C.hold / 1.5); ctx.stroke(); }
+  });
+  ctx.fillStyle = now - cur.rawT < 300 ? '#19d3c5' : '#ff8fa3'; ctx.font = `700 16px ${FONT}`;
+  ctx.fillText(now - cur.rawT < 300 ? '已偵測到手' : '沒看到手，請把手伸到鏡頭前', W / 2, H / 2 + 56);
+}
+function drawPreview() {
+  const w = Math.min(220, W * .28), h = w * (video.videoHeight / video.videoWidth || .75), x = 16, y = H - 52 - h;
+  ctx.save();
+  rrect(x, y, w, h, 12); ctx.clip();
+  if (cfg.mirror) { ctx.translate(x * 2 + w, 0); ctx.scale(-1, 1); }
+  ctx.globalAlpha = .85; ctx.drawImage(video, x, y, w, h); ctx.globalAlpha = 1;
+  if (lastLm) lastLm.forEach((p, i) => { ctx.fillStyle = i === 8 ? '#ffc94a' : '#19d3c5'; ctx.beginPath(); ctx.arc(x + p.x * w, y + p.y * h, i === 8 ? 5 : 2.5, 0, 7); ctx.fill(); });
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(25,211,197,.6)'; ctx.lineWidth = 2; rrect(x, y, w, h, 12); ctx.stroke();
+}
+
+// ===== 介面事件 =====
+function setPause(p) {
+  if (S.state === 'menu') return;
+  S.paused = p; $('pause').hidden = !p;
+  $('camTools').hidden = $('camPick').hidden = S.input !== 'cam';
+  if (p) $('btnResume').focus();
+}
+function toMenu() { S.paused = false; $('pause').hidden = true; S.state = 'menu'; S.calib = null; S.banner = null; $('start').hidden = false; showBest(); }
+const showBest = () => { $('best').textContent = cfg.best ? `最高分：${cfg.best}` : ''; };
+
+$('btnCam').onclick = async () => {
+  unlockAudio(); $('btnCam').disabled = true;
+  try { await startCamera(); S.input = 'cam'; $('start').hidden = true; newGame(); }
+  catch (e) { camError(e); }
+  $('btnCam').disabled = false;
+};
+$('btnMouse').onclick = () => { unlockAudio(); S.input = 'mouse'; $('start').hidden = true; newGame(); };
+$('btnResume').onclick = () => setPause(false);
+$('btnHome').onclick = toMenu;
+$('btnCalib').onclick = startCalib;
+$('btnClearCalib').onclick = () => { cfg.H = null; save(); setPause(false); S.banner = { t: '已清除校正', s: '恢復預設對應', life: 1.6, max: 1.6 }; };
+const stopAll = () => { stopCamera(); S.input = 'mouse'; toMenu(); status('攝影機已停止。'); };
+$('btnStop').onclick = stopAll; $('btnStop2').onclick = stopAll;
+$('selCam').onchange = e => startCamera(e.target.value).catch(camError);
+
+// 設定欄位
+$('selDiff').value = cfg.diff; $('rngDwell').value = cfg.dwell; $('chkSound').checked = cfg.sound; $('chkPrev').checked = cfg.preview;
+const showDwell = () => { $('lblDwell').textContent = `${(+cfg.dwell).toFixed(1)} 秒`; };
+showDwell(); showBest();
+$('selDiff').onchange = e => { cfg.diff = e.target.value; save(); resize(); };
+$('rngDwell').oninput = e => { cfg.dwell = +e.target.value; save(); showDwell(); };
+$('chkSound').onchange = e => { cfg.sound = e.target.checked; save(); };
+$('chkPrev').onchange = e => { cfg.preview = e.target.checked; save(); };
+
+// 滑鼠／觸控備援
+cv.addEventListener('pointermove', e => { cur.x = e.clientX; cur.y = e.clientY; cur.last = performance.now(); });
+cv.addEventListener('pointerdown', e => { cur.x = e.clientX; cur.y = e.clientY; cur.last = performance.now(); cur.grab = true; });
+
+// 鍵盤快捷鍵
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (S.state === 'calib' && k === 'escape') { S.state = S.calib.back; S.calib = null; return; }
+  if (S.state === 'menu') return;
+  if (k === 'p' || k === 'escape') return setPause(!S.paused);
+  if (S.paused) return;
+  if (k === 'n') startLevel(S.level + 1);
+  else if (k === 'r') startLevel(S.level);
+  else if (k === 'c') startCalib();
+  else if (k === 'm') { cfg.mirror = !cfg.mirror; save(); S.banner = { t: cfg.mirror ? '鏡像：開' : '鏡像：關', s: cfg.H ? '已校正時以校正為準' : '左右方向已切換', life: 1.4, max: 1.4 }; }
+  else if (k === 'v') { cfg.preview = !cfg.preview; save(); $('chkPrev').checked = cfg.preview; }
+  else if (k === 'f') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.state !== 'menu' && !S.paused) setPause(true); });
+addEventListener('pagehide', stopCamera); // 離開頁面時一定關鏡頭
+addEventListener('resize', resize);
+
+resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
