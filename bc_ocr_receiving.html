@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BC 無條碼送貨單／採購單 OCR 收貨系統 v3</title>
+  <title>BC 無條碼送貨單／採購單 OCR 收貨系統 v4（表格自動切格辨識版）</title>
   <style>
     :root {
       --primary: #0f766e;
@@ -22,7 +22,7 @@
     }
     * { box-sizing: border-box; font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-    .container { max-width: 1220px; margin: 0 auto; }
+    .container { max-width: 1240px; margin: 0 auto; }
     .header {
       background: var(--card); padding: 16px 20px; border-radius: 12px;
       display: flex; justify-content: space-between; align-items: center;
@@ -71,21 +71,26 @@
     .mode-hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
 
     .upload-box {
-      border: 2px dashed var(--border); border-radius: 10px; padding: 20px 16px;
+      border: 2px dashed var(--border); border-radius: 10px; padding: 18px 16px;
       text-align: center; background: #f8fafc; cursor: pointer; transition: 0.15s;
     }
     .upload-box:hover, .upload-box.dragover { border-color: var(--primary); background: #f0fdfa; }
     canvas#previewCanvas {
-      width: 100%; max-height: 310px; object-fit: contain;
+      width: 100%; max-height: 330px; object-fit: contain;
       margin-top: 12px; border-radius: 8px; border: 1px solid #e2e8f0; display: none;
       background: #ffffff;
     }
+    .legend {
+      display: none; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 0.78rem; color: #475569;
+    }
+    .legend-dot {
+      display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle;
+    }
 
     .options-row {
-      margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px;
-      font-size: 0.84rem; color: #334155;
+      margin-top: 10px; display: flex; flex-direction: column; gap: 6px;
+      font-size: 0.85rem; color: #334155;
     }
-    @media (max-width: 560px) { .options-row { grid-template-columns: 1fr; } }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -127,17 +132,7 @@
     .low-conf { background: #fef9c3 !important; border-color: #f59e0b !important; }
 
     details { margin-top: 14px; font-size: 0.85rem; color: #475569; }
-    textarea#rawText { height: 140px; margin-top: 8px; font-family: Consolas, monospace; font-size: 0.8rem; }
-    .diag-box {
-      margin-top: 8px; padding: 10px; background: #f8fafc; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 0.8rem; color: #334155; max-height: 190px; overflow: auto;
-    }
-    .diag-line {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      padding: 4px 6px; border-bottom: 1px dashed #e2e8f0;
-    }
-    .diag-line:last-child { border-bottom: none; }
-    .diag-text { font-family: Consolas, monospace; word-break: break-all; flex: 1; }
+    textarea#rawText { height: 160px; margin-top: 8px; font-family: Consolas, monospace; font-size: 0.8rem; }
     .log-box {
       margin-top: 12px; padding: 12px; background: #0f172a; color: #e2e8f0;
       border-radius: 8px; font-family: Consolas, monospace; font-size: 0.8rem;
@@ -149,58 +144,61 @@
   <div class="container">
     <div class="header">
       <div class="header-title">
-        <h1>BC 無條碼送貨單／採購單 OCR 收貨系統（v3 表格多行強化版）</h1>
-        <p>專為多行品號／品名儲存格、千分位數量（如 2,000 PC）與有格線採購單優化</p>
+        <h1>BC 無條碼送貨單／採購單 OCR 收貨系統（v4 表格自動切格辨識版）</h1>
+        <p>純瀏覽器執行（免後端／免 Ollama）：自動偵測表頭分欄與表格儲存格，逐格放大 3 倍辨識、絕不抹除字體筆畫</p>
       </div>
       <div class="status-group">
         <span id="engineBadge" class="badge">引擎載入中...</span>
-        <span class="badge badge-ok">● 資料最小化：不擷取單價金額</span>
+        <span class="badge badge-ok">● 自動略過單價與金額欄</span>
       </div>
     </div>
 
     <div id="fileProtocolBanner" class="banner banner-warn">
-      ⚠️ 偵測到目前是以 <strong>file:///</strong> 直接雙擊開啟。建議雙擊 <strong>start_local_server.bat</strong>，改用 <code>http://localhost:8080/bc_ocr_receiving.html</code> 開啟。
+      ⚠️ 偵測到目前是以 <strong>file:///</strong> 直接雙擊開啟。請雙擊 <strong>start_local_server.bat</strong>，改用 <code>http://localhost:8080/bc_ocr_receiving.html</code> 開啟。
     </div>
 
     <div class="grid">
-      <!-- 左側：引擎模式、拍照上傳與前處理 -->
+      <!-- 左側：引擎模式、上傳與自動偵測預覽 -->
       <div class="card">
         <h2>
-          <span>1. 拍攝或上傳紙本單據</span>
-          <button class="btn btn-secondary" type="button" onclick="loadSampleText()">載入採購單範例測試</button>
+          <span>1. 上傳紙本採購單／送貨單</span>
+          <button class="btn btn-secondary" type="button" onclick="clearAll()">清空重設</button>
         </h2>
 
         <div class="mode-box">
           <label for="ocrMode">辨識引擎模式</label>
           <select id="ocrMode" onchange="onModeChange()">
             <option value="online_unpkg">模式 1：瀏覽器本機 OCR（unpkg CDN 載入）</option>
-            <option value="offline_local">模式 2：完全離線 OCR（讀取 ./libs/）</option>
-            <option value="python_bff">模式 3：內網 Python BFF 視覺模型（複雜表格最推薦）</option>
+            <option value="offline_local">模式 2：完全離線 OCR（讀取 ./libs/，繁中＋英文雙語最準）</option>
+            <option value="python_bff">模式 3：內網 Python BFF 視覺模型（選用）</option>
           </select>
           <div id="bffUrlWrap" style="margin-top:8px; display:none;">
             <input type="text" id="bffUrl" value="http://localhost:8000/api/ocr/parse-delivery-note" placeholder="內網後端 OCR API 網址" />
           </div>
           <div id="modeHint" class="mode-hint">
-            已啟用自動放大解析度、去表格黑線與 PSM 6 逐行掃描，大幅提升多行儲存格辨識率。
+            v4 改採「原圖偵測格線 → 逐格裁切放大 3x → 分格辨識」，不再破壞原圖黑線，徹底解決漏字與欄位跑掉問題。
           </div>
         </div>
 
         <div class="upload-box" id="dropZone" onclick="document.getElementById('fileInput').click()">
-          <div style="font-weight:600;">點擊拍照、選擇圖片，或將單據圖片拖曳到此處</div>
-          <div style="font-size:0.8rem; color:#64748b; margin-top:4px;">支援 JPG / PNG / WebP，請確認圖片為正向（0 度）</div>
+          <div style="font-weight:600;">點擊選擇圖片，或直接將單據圖片拖曳到此處</div>
+          <div style="font-size:0.8rem; color:#64748b; margin-top:4px;">支援 JPG / PNG / WebP，圖片須為正向（0 度）</div>
           <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none" />
         </div>
 
         <canvas id="previewCanvas"></canvas>
-
-        <div class="options-row">
-          <label><input type="checkbox" id="removeGridToggle" checked /> 自動去除表格黑線（推薦）</label>
-          <label><input type="checkbox" id="psm6Toggle" checked /> 強制逐行掃描（PSM 6，防錯欄）</label>
-          <label><input type="checkbox" id="enhanceToggle" checked /> 自動放大 2x + 高對比強化</label>
-          <label><input type="checkbox" id="binarizeToggle" /> 強黑白二值化（底色偏暗再勾）</label>
+        <div id="detectLegend" class="legend">
+          <span><i class="legend-dot" style="background:#2563eb;"></i>表頭分欄區塊</span>
+          <span><i class="legend-dot" style="background:#0f766e;"></i>品號／品名／數量／單位（辨識區）</span>
+          <span><i class="legend-dot" style="background:#94a3b8;"></i>單價／金額／其他欄（自動略過）</span>
         </div>
 
-        <button class="btn btn-primary" id="ocrBtn" type="button" disabled>開始 OCR 文字辨識</button>
+        <div class="options-row">
+          <label><input type="checkbox" id="cellCropToggle" checked /> <strong>自動偵測表格並逐格裁切放大辨識</strong>（有表格框線時強烈推薦）</label>
+          <label><input type="checkbox" id="binarizeToggle" /> 強黑白二值化（僅在照片底色灰暗、字跡偏淡時勾選）</label>
+        </div>
+
+        <button class="btn btn-primary" id="ocrBtn" type="button" disabled>開始 OCR 逐格辨識</button>
 
         <div class="progress-wrap" id="progressWrap">
           <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
@@ -208,13 +206,8 @@
         </div>
 
         <details id="debugDetails">
-          <summary>檢視 OCR 原始文字與逐行點選帶入工具</summary>
-          <textarea id="rawText" placeholder="執行辨識後會顯示原始純文字，也可手動修改後按重新解析..."></textarea>
-          <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-secondary" type="button" onclick="reparseFromRawText()">依上方文字重新解析</button>
-            <button class="btn btn-secondary" type="button" onclick="clearAll()">清空重設</button>
-          </div>
-          <div id="lineHelperBox" class="diag-box" style="display:none;"></div>
+          <summary>檢視各區塊與儲存格 OCR 辨識明細（除錯檢視用）</summary>
+          <textarea id="rawText" readonly placeholder="執行辨識後會依序列出表頭區塊與每一格儲存格的原始辨識結果..."></textarea>
         </details>
       </div>
 
@@ -242,15 +235,15 @@
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
-          <strong style="font-size:0.92rem;">收貨明細（已支援多行品名自動合併與千分位數量）</strong>
+          <strong style="font-size:0.92rem;">收貨明細（逐格獨立擷取，不混入單價與金額）</strong>
           <button class="btn btn-secondary" type="button" onclick="addRow('', '', 1, 'PC', false)">＋ 新增品項</button>
         </div>
 
         <table>
           <thead>
             <tr>
-              <th style="width:22%;">料號 (Item No.)</th>
-              <th style="width:36%;">品名規格</th>
+              <th style="width:20%;">料號 (Item No.)</th>
+              <th style="width:38%;">品名規格</th>
               <th style="width:16%;">實收數量</th>
               <th style="width:10%;">單位</th>
               <th style="width:10%;">狀態</th>
@@ -260,7 +253,7 @@
           <tbody id="itemTableBody">
             <tr>
               <td colspan="6" style="text-align:center; color:#94a3b8; padding:22px;">
-                請先於左側上傳單據並執行辨識，或點「載入採購單範例測試」
+                請於左側上傳採購單或送貨單圖片，系統將自動標示格線並逐格辨識
               </td>
             </tr>
           </tbody>
@@ -302,6 +295,7 @@
 
     let currentFile = null;
     let loadedImage = null;
+    let detectedLayout = null; // 儲存偵測到的表頭分欄與表格座標
 
     if (window.location.protocol === 'file:') {
       fileProtocolBanner.style.display = 'block';
@@ -314,7 +308,7 @@
         return;
       }
       if (index >= TESSERACT_SOURCES.length) {
-        engineBadge.textContent = '✕ 瀏覽器 OCR 無法載入（請確認 ./libs/ 或改用模式 3）';
+        engineBadge.textContent = '✕ 瀏覽器 OCR 無法載入（請確認 ./libs/）';
         engineBadge.className = 'badge badge-err';
         return;
       }
@@ -347,31 +341,29 @@
       const mode = ocrModeEl.value;
       bffUrlWrap.style.display = mode === 'python_bff' ? 'block' : 'none';
       if (mode === 'online_unpkg') {
-        modeHintEl.textContent = '所有資源改由 unpkg 載入，影像於瀏覽器本機運算不上傳。';
+        modeHintEl.textContent = '透過 unpkg 載入繁中引擎，自動偵測表格並逐格放大辨識（建議下載離線雙語檔效果更佳）。';
       } else if (mode === 'offline_local') {
-        modeHintEl.textContent = '完全離線運作！讀取 ./libs/ 與 ./libs/lang-data/，拔掉網路線也能執行。';
+        modeHintEl.textContent = '完全離線運作（繁中＋英文雙語模型），搭配自動切格放大 3x，對英數料號與中文品名最準確！';
       } else {
-        modeHintEl.textContent = '傳至公司內網 FastAPI（Ollama 視覺模型）直接輸出 JSON，最適合複雜多欄表格。';
+        modeHintEl.textContent = '選用模式：傳至公司內網 FastAPI（Ollama 視覺模型）。';
       }
     }
 
     // =========================================================================
-    // 2. 圖片載入與 Canvas 影像前處理（自動放大 + 去除表格直線黑框）
+    // 2. 圖片載入與「無損」表格格線／表頭分欄自動偵測
     // =========================================================================
     const fileInput = document.getElementById('fileInput');
     const dropZone = document.getElementById('dropZone');
     const previewCanvas = document.getElementById('previewCanvas');
-    const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
+    const ctx = previewCanvas.getContext('2d');
+    const detectLegend = document.getElementById('detectLegend');
     const ocrBtn = document.getElementById('ocrBtn');
-    const removeGridToggle = document.getElementById('removeGridToggle');
-    const psm6Toggle = document.getElementById('psm6Toggle');
-    const enhanceToggle = document.getElementById('enhanceToggle');
+    const cellCropToggle = document.getElementById('cellCropToggle');
     const binarizeToggle = document.getElementById('binarizeToggle');
     const progressWrap = document.getElementById('progressWrap');
     const progressFill = document.getElementById('progressFill');
     const statusText = document.getElementById('statusText');
     const rawTextEl = document.getElementById('rawText');
-    const lineHelperBox = document.getElementById('lineHelperBox');
     const confAlert = document.getElementById('confAlert');
     const poNoEl = document.getElementById('poNo');
     const vendorNameEl = document.getElementById('vendorName');
@@ -390,9 +382,7 @@
       if (e.dataTransfer.files && e.dataTransfer.files[0]) handleSelectedFile(e.dataTransfer.files[0]);
     });
 
-    [removeGridToggle, enhanceToggle, binarizeToggle].forEach((el) => {
-      el.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
-    });
+    cellCropToggle.addEventListener('change', () => { if (loadedImage) analyzeAndPreview(); });
 
     function handleSelectedFile(file) {
       if (!file) return;
@@ -402,7 +392,7 @@
         const img = new Image();
         img.onload = () => {
           loadedImage = img;
-          renderCanvas();
+          analyzeAndPreview();
           ocrBtn.disabled = false;
         };
         img.src = ev.target.result;
@@ -410,108 +400,304 @@
       reader.readAsDataURL(file);
     }
 
-    function renderCanvas() {
-      // 小圖自動放大至 ~1900px 寬（如 942px -> 1884px），大幅提高中文細字與數字辨識率
-      let scale = 1;
-      if (enhanceToggle.checked && loadedImage.width < 1500) {
-        scale = Math.min(2.2, 1900 / loadedImage.width);
-      } else if (loadedImage.width > 2400) {
-        scale = 2400 / loadedImage.width;
+    // 取得原圖灰階陣列（絕不破壞原圖）
+    function getOriginalGrayData(img) {
+      const off = document.createElement('canvas');
+      off.width = img.width;
+      off.height = img.height;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      octx.drawImage(img, 0, 0);
+      const rgba = octx.getImageData(0, 0, img.width, img.height).data;
+      const gray = new Uint8Array(img.width * img.height);
+      for (let i = 0, p = 0; i < rgba.length; i += 4, p++) {
+        gray[p] = Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
+      }
+      return { gray, W: img.width, H: img.height };
+    }
+
+    // 找出一維布林陣列中最長深色連續區段（容許 3px 壓縮微斷點）
+    function longestDarkRun(getDark, length, maxGap = 3) {
+      let bestLen = 0, bestS = 0, bestE = 0;
+      let s = -1, gap = 0, lastDark = -1;
+      for (let i = 0; i < length; i++) {
+        if (getDark(i)) {
+          if (s === -1) s = i;
+          lastDark = i;
+          gap = 0;
+        } else if (s !== -1) {
+          gap++;
+          if (gap > maxGap) {
+            const len = lastDark - s + 1;
+            if (len > bestLen) { bestLen = len; bestS = s; bestE = lastDark; }
+            s = -1; gap = 0;
+          }
+        }
+      }
+      if (s !== -1) {
+        const len = lastDark - s + 1;
+        if (len > bestLen) { bestLen = len; bestS = s; bestE = lastDark; }
+      }
+      return { len: bestLen, s: bestS, e: bestE };
+    }
+
+    function groupLineCandidates(cands, maxGap = 3) {
+      if (!cands.length) return [];
+      const groups = [[cands[0]]];
+      for (let i = 1; i < cands.length; i++) {
+        const prev = groups[groups.length - 1];
+        if (cands[i].pos <= prev[prev.length - 1].pos + maxGap) {
+          prev.push(cands[i]);
+        } else {
+          groups.push([cands[i]]);
+        }
+      }
+      return groups.map((g) => {
+        const starts = g.map(o => o.s).sort((a, b) => a - b);
+        const ends = g.map(o => o.e).sort((a, b) => a - b);
+        const mid = Math.floor(g.length / 2);
+        return {
+          start: g[0].pos,
+          end: g[g.length - 1].pos,
+          spanStart: starts[mid],
+          spanEnd: ends[mid]
+        };
+      });
+    }
+
+    // 在指定矩形區域內偵測水平文字行區帶（供切分表頭與品號／品名多行用）
+    function findHorizontalTextBands(gray, W, x0, y0, x1, y1, darkThresh = 175, minDarkPerRow = 2, minHeight = 5) {
+      const bands = [];
+      let st = -1;
+      for (let y = y0; y <= y1; y++) {
+        const rowOff = y * W;
+        let cnt = 0;
+        for (let x = x0; x <= x1; x++) {
+          if (gray[rowOff + x] < darkThresh) cnt++;
+        }
+        if (cnt >= minDarkPerRow && st === -1) {
+          st = y;
+        } else if (cnt < minDarkPerRow && st !== -1) {
+          if (y - st >= minHeight) bands.push({ y0: st, y1: y - 1 });
+          st = -1;
+        }
+      }
+      if (st !== -1 && (y1 - st + 1) >= minHeight) bands.push({ y0: st, y1 });
+      return bands;
+    }
+
+    function detectDocumentLayout(img) {
+      const { gray, W, H } = getOriginalGrayData(img);
+      const darkThresh = 170;
+
+      // 1. 偵測表格水平黑線（寬度 >= 45% 圖寬）
+      const hCands = [];
+      for (let y = 0; y < H; y++) {
+        const rowOff = y * W;
+        const r = longestDarkRun((x) => gray[rowOff + x] < darkThresh, W, 3);
+        if (r.len >= W * 0.45) hCands.push({ pos: y, s: r.s, e: r.e });
+      }
+      const hBands = groupLineCandidates(hCands, 3);
+      if (hBands.length < 3) {
+        return { hasTable: false, W, H, gray };
       }
 
-      const W = Math.round(loadedImage.width * scale);
-      const H = Math.round(loadedImage.height * scale);
-      previewCanvas.width = W;
-      previewCanvas.height = H;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(loadedImage, 0, 0, W, H);
+      const tableTop = hBands[0].start;
+      const tableLastH = hBands[hBands.length - 1].end;
+      const tableX0 = Math.min(...hBands.map(b => b.spanStart));
+      const tableX1 = Math.max(...hBands.map(b => b.spanEnd));
+      const minVLen = Math.max(40, (tableLastH - tableTop) * 0.78);
 
-      if (enhanceToggle.checked || binarizeToggle.checked || removeGridToggle.checked) {
-        const imgData = ctx.getImageData(0, 0, W, H);
-        const data = imgData.data;
-        const grayArr = new Uint8Array(W * H);
-        const contrast = 1.35;
+      // 2. 偵測表格垂直黑線
+      const vCands = [];
+      const xScanStart = Math.max(0, tableX0 - 3);
+      const xScanEnd = Math.min(W - 1, tableX1 + 3);
+      for (let x = xScanStart; x <= xScanEnd; x++) {
+        const r = longestDarkRun((dy) => gray[(tableTop + dy) * W + x] < darkThresh, H - tableTop, 3);
+        if (r.len >= minVLen) vCands.push({ pos: x, s: tableTop + r.s, e: tableTop + r.e });
+      }
+      const vBands = groupLineCandidates(vCands, 3);
+      if (vBands.length < 4) {
+        return { hasTable: false, W, H, gray };
+      }
 
-        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-          let g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          if (enhanceToggle.checked) {
-            g = ((g - 128) * contrast) + 128;
-            g = g < 0 ? 0 : g > 255 ? 255 : g;
-          }
-          if (binarizeToggle.checked) {
-            g = g > 165 ? 255 : 0;
-          }
-          grayArr[p] = g;
-        }
+      // 3. 偵測表頭區域（tableTop 以上）的「上方抬頭」與「多欄表頭資訊」
+      const hdrEnd = Math.max(0, tableTop - 3);
+      const hdrBands = findHorizontalTextBands(gray, W, 0, 0, W - 1, hdrEnd, darkThresh, 4, 5);
 
-        // 自動移除表格長橫線與長直線，避免被 Tesseract 誤認為 "|"、"I" 或造成表格跳欄
-        if (removeGridToggle.checked) {
-          const eraseMask = new Uint8Array(W * H);
-          const darkThreshold = 175;
-          const minHRun = Math.floor(W * 0.22);
-          const minVRun = Math.floor(H * 0.12);
-
-          // 偵測長橫線
-          for (let y = 0; y < H; y++) {
-            const rowOff = y * W;
-            let runStart = -1;
-            for (let x = 0; x <= W; x++) {
-              const isDark = x < W && grayArr[rowOff + x] < darkThreshold;
-              if (isDark && runStart === -1) {
-                runStart = x;
-              } else if (!isDark && runStart !== -1) {
-                if (x - runStart >= minHRun) {
-                  const y0 = Math.max(0, y - 1);
-                  const y1 = Math.min(H - 1, y + 1);
-                  for (let yy = y0; yy <= y1; yy++) {
-                    const o = yy * W;
-                    for (let xx = runStart; xx < x; xx++) eraseMask[o + xx] = 1;
-                  }
-                }
-                runStart = -1;
-              }
-            }
-          }
-
-          // 偵測長直線
+      let metaStartY = 0;
+      let titleBox = null;
+      const centeredBands = [];
+      for (const b of hdrBands) {
+        let xmin = W, xmax = 0;
+        for (let y = b.y0; y <= b.y1; y++) {
+          const rowOff = y * W;
           for (let x = 0; x < W; x++) {
-            let runStart = -1;
-            for (let y = 0; y <= H; y++) {
-              const isDark = y < H && grayArr[y * W + x] < darkThreshold;
-              if (isDark && runStart === -1) {
-                runStart = y;
-              } else if (!isDark && runStart !== -1) {
-                if (y - runStart >= minVRun) {
-                  const x0 = Math.max(0, x - 1);
-                  const x1 = Math.min(W - 1, x + 1);
-                  for (let yy = runStart; yy < y; yy++) {
-                    const o = yy * W;
-                    for (let xx = x0; xx <= x1; xx++) eraseMask[o + xx] = 1;
-                  }
-                }
-                runStart = -1;
-              }
+            if (gray[rowOff + x] < darkThresh) {
+              if (x < xmin) xmin = x;
+              if (x > xmax) xmax = x;
             }
           }
+        }
+        const isCentered = xmin > W * 0.16 && xmax < W * 0.84;
+        if (isCentered && metaStartY === 0) {
+          centeredBands.push(b);
+        } else if (metaStartY === 0) {
+          metaStartY = Math.max(0, b.y0 - 6);
+        }
+      }
 
-          for (let p = 0; p < W * H; p++) {
-            if (eraseMask[p]) grayArr[p] = 255;
+      if (centeredBands.length > 0 && metaStartY > 0) {
+        titleBox = {
+          x0: 0,
+          y0: Math.max(0, centeredBands[0].y0 - 4),
+          x1: W - 1,
+          y1: Math.min(metaStartY - 1, centeredBands[centeredBands.length - 1].y1 + 6)
+        };
+      }
+
+      // 4. 在多欄表頭區域尋找垂直白色分隔溝槽（將「採購單號/廠商名稱」與「電話/聯絡人/日期」徹底隔開！）
+      const metaBoxes = [];
+      if (hdrEnd > metaStartY + 10) {
+        const colHasInk = new Uint8Array(W);
+        for (let x = 0; x < W; x++) {
+          for (let y = metaStartY; y <= hdrEnd; y++) {
+            if (gray[y * W + x] < darkThresh) { colHasInk[x] = 1; break; }
           }
         }
-
-        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-          const g = grayArr[p];
-          data[i] = data[i + 1] = data[i + 2] = g;
+        const minGutter = Math.max(24, Math.floor(W * 0.035));
+        const splitXs = [0];
+        let whiteStart = -1;
+        for (let x = 0; x < W; x++) {
+          if (!colHasInk[x] && whiteStart === -1) {
+            whiteStart = x;
+          } else if (colHasInk[x] && whiteStart !== -1) {
+            const gapLen = x - whiteStart;
+            if (gapLen >= minGutter && whiteStart > 20 && x < W - 20) {
+              splitXs.push(Math.floor((whiteStart + x) / 2));
+            }
+            whiteStart = -1;
+          }
         }
-        ctx.putImageData(imgData, 0, 0);
+        splitXs.push(W - 1);
+
+        for (let i = 0; i < splitXs.length - 1; i++) {
+          const bx0 = splitXs[i];
+          const bx1 = splitXs[i + 1];
+          // 確認此表頭分欄內確實有文字
+          let ink = 0;
+          for (let y = metaStartY; y <= hdrEnd; y++) {
+            const rowOff = y * W;
+            for (let x = bx0; x <= bx1; x++) {
+              if (gray[rowOff + x] < darkThresh) ink++;
+            }
+          }
+          if (ink >= 25) {
+            metaBoxes.push({ x0: bx0, y0: metaStartY, x1: bx1, y1: hdrEnd });
+          }
+        }
+      }
+
+      return {
+        hasTable: true,
+        W, H, gray,
+        hBands,
+        vBands,
+        titleBox,
+        metaBoxes
+      };
+    }
+
+    function analyzeAndPreview(colRoles = null) {
+      if (!loadedImage) return;
+      detectedLayout = detectDocumentLayout(loadedImage);
+
+      previewCanvas.width = loadedImage.width;
+      previewCanvas.height = loadedImage.height;
+      ctx.drawImage(loadedImage, 0, 0);
+
+      if (cellCropToggle.checked && detectedLayout.hasTable) {
+        const { hBands, vBands, metaBoxes } = detectedLayout;
+
+        // 畫表頭分欄藍框
+        ctx.save();
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        for (const b of metaBoxes) {
+          ctx.strokeRect(b.x0 + 1, b.y0 + 1, b.x1 - b.x0 - 2, b.y1 - b.y0 - 2);
+        }
+        ctx.setLineDash([]);
+
+        // 畫表格儲存格框
+        for (let r = 0; r < hBands.length - 1; r++) {
+          const y0 = hBands[r].end + 2;
+          const y1 = hBands[r + 1].start - 2;
+          for (let c = 0; c < vBands.length - 1; c++) {
+            const x0 = vBands[c].end + 2;
+            const x1 = vBands[c + 1].start - 2;
+            let isTarget = true;
+            if (colRoles && r > 0) {
+              isTarget = (c === colRoles.combinedItemCol || c === colRoles.itemNoCol || c === colRoles.descCol || c === colRoles.qtyCol || c === colRoles.unitCol);
+            }
+            if (r === 0) {
+              ctx.strokeStyle = 'rgba(15, 118, 110, 0.7)';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+            } else if (isTarget) {
+              ctx.fillStyle = 'rgba(15, 118, 110, 0.08)';
+              ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+              ctx.strokeStyle = '#0f766e';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+            } else {
+              ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+              ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+            }
+          }
+        }
+        ctx.restore();
+        detectLegend.style.display = 'flex';
+      } else {
+        detectLegend.style.display = 'none';
       }
 
       previewCanvas.style.display = 'block';
     }
 
+    // 裁切指定區域並「白邊留白 + 高品質放大」給 Tesseract（絕不傷原字）
+    function cropRegionToCanvas(x0, y0, x1, y1, scale = 3.0, pad = 28) {
+      const cw = Math.max(1, Math.round(x1 - x0 + 1));
+      const ch = Math.max(1, Math.round(y1 - y0 + 1));
+      const outW = Math.round(cw * scale) + pad * 2;
+      const outH = Math.round(ch * scale) + pad * 2;
+
+      const c = document.createElement('canvas');
+      c.width = outW;
+      c.height = outH;
+      const cctx = c.getContext('2d', { willReadFrequently: true });
+      cctx.fillStyle = '#ffffff';
+      cctx.fillRect(0, 0, outW, outH);
+      cctx.imageSmoothingEnabled = true;
+      cctx.imageSmoothingQuality = 'high';
+      cctx.drawImage(loadedImage, x0, y0, cw, ch, pad, pad, Math.round(cw * scale), Math.round(ch * scale));
+
+      // 輕度灰階處理（僅當勾選強黑白二值化時才做二值化，避免傷及細字）
+      const imgData = cctx.getImageData(0, 0, outW, outH);
+      const d = imgData.data;
+      const doBinarize = binarizeToggle.checked;
+      for (let i = 0; i < d.length; i += 4) {
+        let g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (doBinarize) {
+          g = g > 170 ? 255 : 0;
+        }
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      cctx.putImageData(imgData, 0, 0);
+      return c;
+    }
+
     // =========================================================================
-    // 3. 執行 OCR（強制 PSM 6 逐行讀取表格）
+    // 3. OCR 主控流程（自動切格辨識 + 無表格原圖備援）
     // =========================================================================
     ocrBtn.addEventListener('click', async () => {
       if (!loadedImage) return;
@@ -525,10 +711,10 @@
         if (mode === 'python_bff') {
           await runPythonBffOcr();
         } else {
-          await runBrowserTesseractOcr(mode);
+          await runBrowserOcr(mode);
         }
       } catch (err) {
-        console.error('OCR 詳細錯誤物件：', err);
+        console.error('OCR 詳細錯誤：', err);
         const detail = formatError(err);
         statusText.textContent = '辨識發生錯誤：' + detail;
         showAlert('danger', `辨識失敗：${detail}`);
@@ -545,72 +731,409 @@
       try { return JSON.stringify(err); } catch (_) { return String(err); }
     }
 
-    async function runBrowserTesseractOcr(mode) {
+    function cleanCjkSpaces(str) {
+      let s = String(str || '')
+        .replace(/：/g, ':')
+        .replace(/，/g, ',')
+        .replace(/（/g, '(')
+        .replace(/）/g, ')')
+        .replace(/[|¦│┃]/g, ' ');
+      for (let i = 0; i < 4; i++) {
+        s = s.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1');
+      }
+      return s.replace(/[ \t]+/g, ' ').trim();
+    }
+
+    async function recognizeCanvasBox(worker, canvas, psm = '6', whitelist = '') {
+      await worker.setParameters({
+        tessedit_pageseg_mode: String(psm),
+        tessedit_char_whitelist: whitelist
+      });
+      const { data } = await worker.recognize(canvas);
+      return {
+        text: (data.text || '').trim(),
+        confidence: Math.round(data.confidence || 0)
+      };
+    }
+
+    async function runBrowserOcr(mode) {
       if (typeof window.Tesseract === 'undefined') {
         throw new Error('Tesseract 主程式尚未載入。');
       }
-      const logger = (m) => {
-        if (m.status === 'recognizing text') {
-          const pct = Math.max(10, Math.round(m.progress * 100));
-          progressFill.style.width = pct + '%';
-          statusText.textContent = `文字辨識中... ${pct}%`;
-        } else if (m.status) {
-          statusText.textContent = `引擎狀態：${m.status}`;
-        }
-      };
 
       let worker;
       if (mode === 'offline_local') {
-        statusText.textContent = '載入本機離線 OCR 核心與繁中/英文語言包（./libs/）...';
+        statusText.textContent = '載入本機離線 OCR 核心與繁中/英文雙語包（./libs/）...';
         worker = await Tesseract.createWorker(['chi_tra', 'eng'], 1, {
           workerPath: './libs/worker.min.js',
           corePath: './libs/tesseract-core-lstm.wasm.js',
-          langPath: './libs/lang-data',
-          logger
+          langPath: './libs/lang-data'
         });
       } else {
         statusText.textContent = '透過 unpkg 載入 OCR 核心與繁中語言包...';
         worker = await Tesseract.createWorker('chi_tra', 1, {
           workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js',
           corePath: 'https://unpkg.com/tesseract.js-core@5.1.0',
-          langPath: 'https://unpkg.com/@tesseract.js-data/chi_tra/4.0.0_best_int',
-          logger
+          langPath: 'https://unpkg.com/@tesseract.js-data/chi_tra/4.0.0_best_int'
         });
       }
 
       try {
-        if (psm6Toggle.checked) {
-          // PSM 6 = 假設單一均勻區塊，強制由左到右逐行讀取，防止表格被拆成直欄跳行
-          await worker.setParameters({
-            tessedit_pageseg_mode: '6',
-            preserve_interword_spaces: '1'
-          });
+        if (cellCropToggle.checked && detectedLayout && detectedLayout.hasTable) {
+          await runSmartTableCellOcr(worker, detectedLayout);
+        } else {
+          await runFallbackFullPageOcr(worker);
         }
-        const { data } = await worker.recognize(previewCanvas);
-        rawTextEl.value = data.text || '';
-        const avgConfidence = Math.round(data.confidence || 0);
-        progressFill.style.width = '100%';
-        statusText.textContent = `辨識完成（整體信心度：${avgConfidence}%）`;
-        parseDeliveryNote(data.text || '', avgConfidence);
       } finally {
         if (worker) await worker.terminate();
       }
     }
 
+    // -------------------------------------------------------------------------
+    // 核心引擎 A：表格自動切格辨識（專克多欄表頭＋3行品號品名＋千分位數量）
+    // -------------------------------------------------------------------------
+    async function runSmartTableCellOcr(worker, layout) {
+      const { W, gray, hBands, vBands, titleBox, metaBoxes } = layout;
+      const numRows = hBands.length - 1;
+      const numCols = vBands.length - 1;
+      const logs = [];
+      const confidences = [];
+
+      // === Step 1：辨識表頭分欄（採購單號、廠商編號、廠商名稱） ===
+      progressFill.style.width = '15%';
+      statusText.textContent = `正在辨識表頭資訊（共偵測到 ${metaBoxes.length} 個表頭分欄）...`;
+
+      let headerAllLines = [];
+      for (let i = 0; i < metaBoxes.length; i++) {
+        const b = metaBoxes[i];
+        const c = cropRegionToCanvas(b.x0, b.y0, b.x1, b.y1, 2.8, 26);
+        const res = await recognizeCanvasBox(worker, c, '6', '');
+        confidences.push(res.confidence);
+        const cleanedLines = res.text.split(/\r?\n/).map(cleanCjkSpaces).filter(Boolean);
+        logs.push(`=== 表頭分欄 ${i + 1} (信心度 ${res.confidence}%) ===\n` + cleanedLines.join('\n'));
+        headerAllLines.push(...cleanedLines);
+      }
+
+      // 解析表頭欄位
+      let poNo = '', vendorNo = '', vendorName = '';
+      const headerJoined = headerAllLines.join('\n');
+
+      const poMatch =
+        headerJoined.match(/\b(PO[-_]?[A-Z0-9-]{4,16})\b/i) ||
+        headerJoined.match(/(?:採購單號|採購編號|訂單單號|訂單編號|客訂單號|單號|PO\s*No\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/_]{3,24})/i);
+      if (poMatch) poNo = poMatch[1].replace(/\s+/g, '').toUpperCase();
+
+      const vNoMatch = headerJoined.match(/(?:廠商編號|供應商編號|廠商代碼|供應商代碼)\s*[:#]?\s*([A-Z0-9\-_]{3,22})/i);
+      if (vNoMatch) vendorNo = vNoMatch[1].replace(/\s+/g, '');
+
+      const vNameMatch = headerJoined.match(/(?:廠商名稱|供應商名稱|供應商|出貨廠商|賣方)\s*[:：]?\s*([^\r\n]+)/);
+      if (vNameMatch) {
+        vendorName = vNameMatch[1]
+          .split(/\s*(?:聯絡人|連絡人|廠商電話|電話|傳真|統編|稅率|幣別|日期)/)[0]
+          .replace(/[:：\s]+$/, '')
+          .trim();
+      }
+
+      // 若表頭分欄沒找到廠商名稱（例如供應商開出的送貨單，公司名印在最上方抬頭）
+      if (!vendorName && titleBox) {
+        const tc = cropRegionToCanvas(titleBox.x0, titleBox.y0, titleBox.x1, titleBox.y1, 2.5, 24);
+        const tres = await recognizeCanvasBox(worker, tc, '6', '');
+        const tLines = tres.text.split(/\r?\n/).map(cleanCjkSpaces).filter(Boolean);
+        logs.push(`=== 單據上方抬頭 ===\n` + tLines.join('\n'));
+        const isPoDoc = tLines.some(l => /^採購單$/.test(l));
+        if (!isPoDoc) {
+          for (const l of tLines) {
+            const cm = l.match(/([\u4e00-\u9fffA-Za-z0-9&()]{2,26}(?:股份有限公司|有限公司|企業社|工業社|實業社|商行|科技|實業|製造))/);
+            if (cm) { vendorName = cm[1]; break; }
+          }
+        }
+      }
+
+      poNoEl.value = poNo;
+      vendorNoEl.value = vendorNo;
+      vendorNameEl.value = vendorName;
+      poNoEl.classList.toggle('low-conf', !poNo);
+      vendorNameEl.classList.toggle('low-conf', !vendorName);
+
+      // === Step 2：辨識表格第 0 列（欄位標題），自動對應欄位並略過單價／金額 ===
+      progressFill.style.width = '35%';
+      statusText.textContent = `正在辨識表格欄位標題（共 ${numCols} 欄）...`;
+
+      const colRoles = {
+        combinedItemCol: -1,
+        itemNoCol: -1,
+        descCol: -1,
+        qtyCol: -1,
+        unitCol: -1
+      };
+      const headerLabels = [];
+      const inset = 2;
+
+      for (let c = 0; c < numCols; c++) {
+        const x0 = vBands[c].end + 1 + inset;
+        const x1 = vBands[c + 1].start - 1 - inset;
+        const y0 = hBands[0].end + 1 + inset;
+        const y1 = hBands[1].start - 1 - inset;
+        const cellCanvas = cropRegionToCanvas(x0, y0, x1, y1, 3.0, 24);
+        const res = await recognizeCanvasBox(worker, cellCanvas, '7', '');
+        const label = cleanCjkSpaces(res.text).replace(/\s+/g, '');
+        headerLabels.push(label);
+
+        if (/(?:單價|金額|小計|合計|稅額|到貨日|交期|請購|序號|項次|備註)/.test(label)) {
+          continue; // 明確略過單價、金額與非收貨欄
+        }
+        if (/(?:品號|料號|貨號)/.test(label) && /(?:品名|規格|說明)/.test(label)) {
+          colRoles.combinedItemCol = c;
+        } else if (/(?:品號|料號|貨號|品項編號)/.test(label) && colRoles.itemNoCol === -1) {
+          colRoles.itemNoCol = c;
+        } else if (/(?:品名|規格|貨品|說明)/.test(label) && colRoles.descCol === -1) {
+          colRoles.descCol = c;
+        } else if (/(?:數量|實收|交貨數|QTY)/i.test(label) && colRoles.qtyCol === -1) {
+          colRoles.qtyCol = c;
+        } else if (/(?:單位|UNIT)/i.test(label) && colRoles.unitCol === -1) {
+          colRoles.unitCol = c;
+        }
+      }
+
+      // 容錯補位：若表頭某欄字跡模糊未命中，依欄位寬度與位置推斷
+      if (colRoles.combinedItemCol === -1 && colRoles.itemNoCol === -1 && colRoles.descCol === -1) {
+        let widestCol = 0, maxW = 0;
+        for (let c = 0; c < numCols; c++) {
+          const cw = vBands[c + 1].start - vBands[c].end;
+          if (cw > maxW) { maxW = cw; widestCol = c; }
+        }
+        colRoles.combinedItemCol = widestCol;
+      }
+      const anchorItemCol = colRoles.descCol !== -1 ? colRoles.descCol : (colRoles.combinedItemCol !== -1 ? colRoles.combinedItemCol : colRoles.itemNoCol);
+      if (colRoles.qtyCol === -1 && anchorItemCol >= 0 && anchorItemCol + 1 < numCols) {
+        colRoles.qtyCol = anchorItemCol + 1;
+      }
+      if (colRoles.unitCol === -1 && colRoles.qtyCol >= 0 && colRoles.qtyCol + 1 < numCols) {
+        const nextW = vBands[colRoles.qtyCol + 2].start - vBands[colRoles.qtyCol + 1].end;
+        if (nextW < W * 0.12) colRoles.unitCol = colRoles.qtyCol + 1;
+      }
+
+      logs.push(
+        `=== 表格欄位自動對應 ===\n` +
+        `偵測標題：[${headerLabels.map((l, idx) => `${idx}:${l}`).join(' | ')}]\n` +
+        `對應結果：品號品名合併欄=${colRoles.combinedItemCol}, 品號欄=${colRoles.itemNoCol}, 品名欄=${colRoles.descCol}, 數量欄=${colRoles.qtyCol}, 單位欄=${colRoles.unitCol}（單價/金額欄已自動略過）`
+      );
+
+      // 更新左側預覽圖：將辨識區標綠、單價金額欄標灰
+      analyzeAndPreview(colRoles);
+
+      // === Step 3：逐列逐格辨識資料列 ===
+      itemTableBody.innerHTML = '';
+      const dataRowCount = numRows - 1;
+      let extractedCount = 0;
+
+      for (let r = 1; r < numRows; r++) {
+        const pct = 40 + Math.round((r / Math.max(1, dataRowCount)) * 55);
+        progressFill.style.width = `${pct}%`;
+        statusText.textContent = `正在逐格辨識第 ${r} / ${dataRowCount} 列明細...`;
+
+        const y0 = hBands[r].end + 1 + inset;
+        const y1 = hBands[r + 1].start - 1 - inset;
+
+        // 檢查該列主要品項欄是否有字（略過空白列）
+        const checkCol = colRoles.combinedItemCol !== -1 ? colRoles.combinedItemCol : (colRoles.itemNoCol !== -1 ? colRoles.itemNoCol : colRoles.descCol);
+        if (checkCol === -1) continue;
+        const cx0 = vBands[checkCol].end + 1 + inset;
+        const cx1 = vBands[checkCol + 1].start - 1 - inset;
+        let cellInk = 0;
+        for (let y = y0; y <= y1; y++) {
+          const off = y * W;
+          for (let x = cx0; x <= cx1; x++) {
+            if (gray[off + x] < 175) cellInk++;
+          }
+        }
+        if (cellInk < 20) continue;
+
+        let itemNo = '';
+        let desc = '';
+        let qty = 0;
+        let unit = 'PC';
+        let lowConf = false;
+
+        // (A) 辨識「品號／品名」合併儲存格（自動切出第 1 行品號單獨放大 3.2x 辨識！）
+        if (colRoles.combinedItemCol !== -1) {
+          const ix0 = vBands[colRoles.combinedItemCol].end + 1 + inset;
+          const ix1 = vBands[colRoles.combinedItemCol + 1].start - 1 - inset;
+          const subLines = findHorizontalTextBands(gray, W, ix0, y0, ix1, y1, 175, 2, 5);
+
+          if (subLines.length >= 2) {
+            // 第 1 行：品號（單行 PSM 7 + 放大 3.2 倍）
+            const line1Y0 = Math.max(y0, subLines[0].y0 - 2);
+            const line1Y1 = Math.min(y1, subLines[0].y1 + 2);
+            const codeCanvas = cropRegionToCanvas(ix0, line1Y0, ix1, line1Y1, 3.2, 26);
+            const codeRes = await recognizeCanvasBox(worker, codeCanvas, '7', '');
+            confidences.push(codeRes.confidence);
+
+            // 第 2..N 行：品名規格（PSM 6 + 放大 2.8 倍）
+            const descY0 = Math.max(y0, subLines[1].y0 - 2);
+            const descY1 = Math.min(y1, subLines[subLines.length - 1].y1 + 2);
+            const descCanvas = cropRegionToCanvas(ix0, descY0, ix1, descY1, 2.8, 26);
+            const descRes = await recognizeCanvasBox(worker, descCanvas, '6', '');
+            confidences.push(descRes.confidence);
+
+            const line1Clean = cleanCjkSpaces(codeRes.text);
+            const descClean = descRes.text
+              .split(/\r?\n/)
+              .map(cleanCjkSpaces)
+              .filter(Boolean)
+              .join('')
+              .replace(/\s+/g, '');
+
+            // 確認第 1 行是否為料號（無中文字或英數代碼）
+            if (!/[\u4e00-\u9fff]/.test(line1Clean) && line1Clean.length >= 3) {
+              itemNo = line1Clean.replace(/\s+/g, '').toUpperCase();
+              desc = descClean;
+            } else {
+              // 若紙本把中文放第 1 行
+              const mCode = line1Clean.match(/^([A-Z0-9\-_.]{4,18})\s+(.*)$/i);
+              if (mCode) {
+                itemNo = mCode[1].toUpperCase();
+                desc = (mCode[2] + descClean).trim();
+              } else {
+                itemNo = '待補料號';
+                desc = (line1Clean + descClean).trim();
+                lowConf = true;
+              }
+            }
+            if (codeRes.confidence < 75 || descRes.confidence < 70) lowConf = true;
+          } else {
+            // 單行合併格
+            const fullCellCanvas = cropRegionToCanvas(ix0, y0, ix1, y1, 2.8, 26);
+            const fullRes = await recognizeCanvasBox(worker, fullCellCanvas, '6', '');
+            confidences.push(fullRes.confidence);
+            const fullClean = cleanCjkSpaces(fullRes.text);
+            const mSplit = fullClean.match(/^([A-Z0-9\-_.]{4,18})\s+(.*)$/i);
+            if (mSplit) {
+              itemNo = mSplit[1].toUpperCase();
+              desc = mSplit[2].trim();
+            } else {
+              itemNo = '待補料號';
+              desc = fullClean;
+              lowConf = true;
+            }
+          }
+        } else {
+          // (B) 獨立品號欄與品名欄
+          if (colRoles.itemNoCol !== -1) {
+            const ix0 = vBands[colRoles.itemNoCol].end + 1 + inset;
+            const ix1 = vBands[colRoles.itemNoCol + 1].start - 1 - inset;
+            const c = cropRegionToCanvas(ix0, y0, ix1, y1, 3.2, 26);
+            const res = await recognizeCanvasBox(worker, c, '7', '');
+            confidences.push(res.confidence);
+            itemNo = res.text.replace(/\s+/g, '').toUpperCase();
+          }
+          if (colRoles.descCol !== -1) {
+            const dx0 = vBands[colRoles.descCol].end + 1 + inset;
+            const dx1 = vBands[colRoles.descCol + 1].start - 1 - inset;
+            const c = cropRegionToCanvas(dx0, y0, dx1, y1, 2.8, 26);
+            const res = await recognizeCanvasBox(worker, c, '6', '');
+            confidences.push(res.confidence);
+            desc = res.text.split(/\r?\n/).map(cleanCjkSpaces).filter(Boolean).join('');
+          }
+        }
+
+        // (C) 辨識「數量欄」（單行 PSM 7 + 純數字千分位白名單，精準讀取 2,000 / 4,000）
+        if (colRoles.qtyCol !== -1) {
+          const qx0 = vBands[colRoles.qtyCol].end + 1 + inset;
+          const qx1 = vBands[colRoles.qtyCol + 1].start - 1 - inset;
+          const qCanvas = cropRegionToCanvas(qx0, y0, qx1, y1, 3.2, 28);
+          let qRes = await recognizeCanvasBox(worker, qCanvas, '7', '0123456789,.');
+          let parsedQty = parseFloat(qRes.text.replace(/[^\d.]/g, ''));
+          if (isNaN(parsedQty) || parsedQty <= 0) {
+            // 備援：取消白名單重試一次
+            qRes = await recognizeCanvasBox(worker, qCanvas, '7', '');
+            parsedQty = parseFloat(qRes.text.replace(/,/g, '').replace(/[^\d.]/g, ''));
+          }
+          confidences.push(qRes.confidence);
+          if (!isNaN(parsedQty) && parsedQty > 0) {
+            qty = parsedQty;
+          } else {
+            qty = 1;
+            lowConf = true;
+          }
+        } else {
+          qty = 1;
+          lowConf = true;
+        }
+
+        // (D) 辨識「單位欄」（單行 PSM 7 + 放大 3.2x）
+        if (colRoles.unitCol !== -1) {
+          const ux0 = vBands[colRoles.unitCol].end + 1 + inset;
+          const ux1 = vBands[colRoles.unitCol + 1].start - 1 - inset;
+          const uCanvas = cropRegionToCanvas(ux0, y0, ux1, y1, 3.2, 28);
+          const uRes = await recognizeCanvasBox(worker, uCanvas, '7', '');
+          confidences.push(uRes.confidence);
+          const rawUnit = cleanCjkSpaces(uRes.text).replace(/\s+/g, '').toUpperCase();
+          if (rawUnit) unit = rawUnit;
+        }
+
+        logs.push(`=== 第 ${r} 列明細 ===\n料號: ${itemNo} | 數量: ${qty} | 單位: ${unit}\n品名: ${desc}`);
+        addRow(itemNo || '待補料號', desc, qty, unit, lowConf || !itemNo);
+        extractedCount++;
+      }
+
+      rawTextEl.value = logs.join('\n\n');
+      progressFill.style.width = '100%';
+      const avgConf = confidences.length ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length) : 0;
+      statusText.textContent = `表格自動切格辨識完成！（平均信心度：${avgConf}%）`;
+
+      if (extractedCount === 0) {
+        document.getElementById('debugDetails').open = true;
+        addRow('', '', 1, 'PC', true);
+        showAlert('warn', '偵測到表格但未讀到有效品項列，已展開左側除錯明細供檢視。');
+      } else {
+        showAlert(
+          'ok',
+          `✓ 自動切格辨識完成！採購單號：<strong>${escapeHtml(poNo || '未抓到')}</strong>、供應商：<strong>${escapeHtml(vendorName || '未抓到')}</strong>、共擷取 <strong>${extractedCount}</strong> 筆明細，請目視核對後勾選送出。`
+        );
+      }
+      updatePostButtonState();
+    }
+
+    // -------------------------------------------------------------------------
+    // 備援引擎 B：無表格框線單據的原圖全文辨識（不破壞原圖）
+    // -------------------------------------------------------------------------
+    async function runFallbackFullPageOcr(worker) {
+      statusText.textContent = '未偵測到完整表格格線，改用原圖全文辨識（PSM 3）...';
+      progressFill.style.width = '30%';
+      const fullCanvas = cropRegionToCanvas(0, 0, loadedImage.width - 1, loadedImage.height - 1, loadedImage.width < 1200 ? 2.0 : 1.0, 20);
+      const res = await recognizeCanvasBox(worker, fullCanvas, '3', '');
+      progressFill.style.width = '100%';
+      statusText.textContent = `全文辨識完成（信心度：${res.confidence}%）`;
+      rawTextEl.value = res.text;
+      document.getElementById('debugDetails').open = true;
+
+      const cleaned = res.text.split(/\r?\n/).map(cleanCjkSpaces).filter(Boolean).join('\n');
+      const poMatch =
+        cleaned.match(/\b(PO[-_]?[A-Z0-9-]{4,16})\b/i) ||
+        cleaned.match(/(?:採購單號|訂單編號|單號)\s*[:#]?\s*([A-Z0-9\-_]{4,24})/i);
+      poNoEl.value = poMatch ? poMatch[1].toUpperCase() : '';
+
+      const vMatch = cleaned.match(/(?:廠商名稱|供應商名稱|供應商)\s*[:：]?\s*([^\r\n]+)/);
+      vendorNameEl.value = vMatch ? vMatch[1].split(/\s*(?:聯絡人|電話|傳真|稅率)/)[0].trim() : '';
+
+      itemTableBody.innerHTML = '';
+      addRow('', '', 1, 'PC', true);
+      showAlert('warn', '此單據未偵測到完整表格框線，已使用全文備援模式辨識表頭，請參考左下角文字補填明細。');
+      updatePostButtonState();
+    }
+
+    // -------------------------------------------------------------------------
+    // 選用引擎 C：內網 Python BFF
+    // -------------------------------------------------------------------------
     async function runPythonBffOcr() {
       const endpoint = bffUrlEl.value.trim();
       if (!endpoint) throw new Error('請填寫內網 Python BFF API 網址');
-      statusText.textContent = `傳送圖片至內網視覺模型服務（${endpoint}）...`;
+      statusText.textContent = `傳送原圖至內網服務（${endpoint}）...`;
       progressFill.style.width = '35%';
 
       const formData = new FormData();
-      if (currentFile) {
-        formData.append('file', currentFile);
-      } else {
-        const blob = await new Promise((resolve) => previewCanvas.toBlob(resolve, 'image/jpeg', 0.92));
-        formData.append('file', blob, 'delivery_note.jpg');
-      }
-
+      formData.append('file', currentFile);
       const resp = await fetch(endpoint, { method: 'POST', body: formData });
       if (!resp.ok) throw new Error(`後端回應 HTTP ${resp.status}：${await resp.text()}`);
       const result = await resp.json();
@@ -623,296 +1146,25 @@
       vendorNameEl.value = result.vendorName || '';
       vendorNoEl.value = result.vendorNo || '';
       itemTableBody.innerHTML = '';
-
-      const lines = Array.isArray(result.lines) ? result.lines : [];
-      if (lines.length === 0) {
-        addRow('', '', 1, 'PC', true);
-        showAlert('warn', '視覺模型未擷取到明確品項，請手動新增或檢查原圖清晰度。');
-      } else {
-        lines.forEach((l) => {
-          const flagged = Boolean(l.needsReview) || !l.itemNo || !(Number(l.qtyToReceive) > 0);
-          addRow(l.itemNo || '', l.description || '', l.qtyToReceive || 1, l.unit || 'PC', flagged);
-        });
-        showAlert('ok', `✓ 內網視覺模型解析完成，共擷取 ${lines.length} 筆明細，請人工核對後過帳。`);
-      }
+      (result.lines || []).forEach((l) => {
+        addRow(l.itemNo || '', l.description || '', l.qtyToReceive || 1, l.unit || 'PC', Boolean(l.needsReview));
+      });
+      showAlert('ok', `✓ 內網視覺模型解析完成，共擷取 ${(result.lines || []).length} 筆明細。`);
       updatePostButtonState();
     }
 
     // =========================================================================
-    // 4. v3 台灣採購單／送貨單「多行表格狀態機」解析引擎
+    // 4. 表單互動與 BC API Payload
     // =========================================================================
-    function cleanOcrText(raw) {
-      // 逐行處理，絕不跨換行合併（防止上一行公司名跟下一行黏在一起）
-      const outLines = [];
-      for (const rawLine of raw.split(/\r?\n/)) {
-        let s = rawLine
-          .replace(/：/g, ':')
-          .replace(/，/g, ',')
-          .replace(/（/g, '(')
-          .replace(/）/g, ')')
-          // 移除表格框線雜訊
-          .replace(/[|¦│┃┌┐└┘├┤┬┴┼─━═║╔╗╚╝╠╣╦╩╬\[\]【】]/g, ' ');
-
-        // 僅合併中文字之間的「單一空格」（保留 2 個以上空格作為欄位分界！）
-        for (let k = 0; k < 4; k++) {
-          s = s.replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '$1');
-        }
-        // 修正 OCR 常見千分位與單位拆開問題（例如 "2, 000" -> "2,000"、"P C" -> "PC"）
-        s = s
-          .replace(/(\d),\s+(\d{3})\b/g, '$1,$2')
-          .replace(/\bP\s+C\b/g, 'PC')
-          .replace(/\bP\s+C\s+S\b/g, 'PCS')
-          .trim();
-
-        if (s) outLines.push(s);
-      }
-      return outLines.join('\n');
-    }
-
-    function parseDeliveryNote(text, avgConfidence = 95) {
-      const normalized = cleanOcrText(text);
-      const lines = normalized.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
-      const markLowConf = avgConfidence < 85;
-
-      // --- A. 擷取採購單號 ---
-      const poMatch =
-        normalized.match(/\b(PO[-_]?[A-Z0-9-]{4,16})\b/i) ||
-        normalized.match(/(?:採購單號|採購編號|訂單單號|訂單編號|客訂單號|客戶單號|PO\s*No\.?|Order\s*No\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/_]{3,24})/i);
-
-      poNoEl.value = poMatch ? poMatch[1].toUpperCase() : '';
-      poNoEl.classList.toggle('low-conf', !poNoEl.value || markLowConf);
-
-      // --- B. 擷取廠商編號 ---
-      const vendorNoMatch = normalized.match(/(?:廠商編號|供應商編號|廠商代碼|供應商代碼)\s*[:#]?\s*([A-Z0-9\-_]{3,20})/i);
-      vendorNoEl.value = vendorNoMatch ? vendorNoMatch[1].trim() : '';
-
-      // --- C. 擷取供應商／廠商名稱（避開廠商電話／傳真／編號，並於同列「聯絡人／稅率」前截斷） ---
-      let vendor = '';
-      const vendorMatch = normalized.match(/(?:廠商名稱|供應商名稱|供應商|出貨廠商|賣方|發貨單位)\s*[:：]?\s*([^\r\n]+)/);
-      if (vendorMatch) {
-        let cand = vendorMatch[1].trim();
-        cand = cand.split(/\s*(?:聯絡人|連絡人|廠商電話|廠商傳真|電話|傳真|統一編號|統編|稅率|幣別|採購日期|日期|地址|TEL|FAX)/i)[0].trim();
-        cand = cand.replace(/[:：\s]+$/, '').trim();
-        vendor = cand;
-      }
-
-      // 備援：僅在「非採購單」（例如供應商開出的銷貨單／送貨單）時，才抓最上方公司抬頭
-      if (!vendor) {
-        const isPurchaseOrderDoc = lines.slice(0, 5).some(l => /^採購單$/.test(l));
-        if (!isPurchaseOrderDoc) {
-          for (const line of lines.slice(0, 8)) {
-            if (/(?:客戶|買方|收貨|受貨|送貨地址|抬頭)/.test(line)) continue;
-            const compMatch = line.match(/([\u4e00-\u9fffA-Za-z0-9&()]{2,26}(?:股份有限公司|有限公司|企業社|工業社|實業社|商行|行號|科技|實業|製造|工廠))/);
-            if (compMatch) {
-              vendor = compMatch[1].trim();
-              break;
-            }
-          }
-        }
-      }
-      vendorNameEl.value = vendor;
-      vendorNameEl.classList.toggle('low-conf', !vendor || markLowConf);
-
-      // --- D. 定位明細表格起點（從「序號 / 品號 / 品名 / 數量」表頭下一行開始） ---
-      let bodyStart = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (/(?:品號|料號|品名).*(?:數量|單位)/.test(lines[i]) || /序號.*品/.test(lines[i])) {
-          bodyStart = i + 1;
-          break;
-        }
-      }
-      const bodyLines = lines.slice(bodyStart);
-
-      // --- E. 多行儲存格狀態機解析（支援：第1行料號、第2行序號+品名+千分位數量+單位、第3行續行品名） ---
-      const UNIT_PATTERN = '(?:PCS|PC|EA|SET|BOX|CTN|KG|G|L|ML|M|MM|ROLL|PACK|個|支|枝|隻|箱|盒|組|包|袋|瓶|罐|桶|片|條|捲|張|台|套|顆|粒|副|對|打|批|式)';
-      const SKIP_LINE_REGEX = /(?:送貨單|銷貨單|出貨單|進貨單|驗收單|^採購單$|統一編號|統編|電話|傳真|TEL|FAX|地址|頁次|PAGE|合計|總計|小計|營業稅|稅額|未稅|含稅|簽收|經手人|製表|採購單號|訂單編號|廠商編號|廠商名稱|聯絡人|客戶名稱|客戶編號|品號.*數量|品名.*數量|料號.*品名)/i;
-
-      // 支援千分位逗號的「數量 + 單位」（例如 2,000 PC、4,000 PC、10 PCS、25 個）
-      const qtyUnitRegex = new RegExp(`(.*?)\\s+((?:\\d{1,3}(?:,\\d{3})+|\\d{1,6})(?:\\.\\d{1,3})?)\\s*(${UNIT_PATTERN})\\b`, 'i');
-      // 單獨一行的料號（例如 K220017、ITEM-20411、或前面帶雜訊序號 1 K220017）
-      const standaloneCodeRegex = /^(?:\(?0?\d{1,2}\)?[\.\、\s]+|[Il]\s+)?([A-Z]{1,6}[-_.]?\d[A-Z0-9\-_.]{2,15}|[0-9]{2,6}[-_.][A-Z0-9]{2,12})$/i;
-      // 同一行開頭的料號 + 品名
-      const leadingCodeRegex = /^([A-Z]{1,6}[-_.]?\d[A-Z0-9\-_.]{2,15}|[0-9]{2,6}[-_.][A-Z0-9]{2,12}|\d{5,15})\s+(.*)$/i;
-
-      const parsedItems = [];
-      let current = null;
-
-      for (const line of bodyLines) {
-        if (poNoEl.value && line.toUpperCase().includes(poNoEl.value)) continue;
-        if (vendor && line.includes(vendor)) continue;
-        if (SKIP_LINE_REGEX.test(line)) continue;
-        if (/^\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2}$/.test(line)) continue;
-
-        // 1) 檢查是否為獨立料號列（例如 K220017 / K220016）
-        const mCodeOnly = line.match(standaloneCodeRegex);
-        if (mCodeOnly) {
-          const code = mCodeOnly[1].toUpperCase();
-          if (!/^(DATE|PAGE|TEL|FAX|QTY|TOTAL|TWD|USD|NTD|NO)$/.test(code)) {
-            if (current && (current.qty !== null || current.itemNo)) {
-              parsedItems.push(current);
-            }
-            current = { itemNo: code, desc: '', qty: null, unit: 'PC', uncertain: markLowConf };
-            continue;
-          }
-        }
-
-        // 2) 檢查是否包含「數量 + 單位」（支援 2,000 PC / 4,000 PC，自動忽略右邊單價與金額）
-        const mQu = line.match(qtyUnitRegex);
-        if (mQu) {
-          let beforeQty = mQu[1].trim();
-          const qty = parseFloat(mQu[2].replace(/,/g, ''));
-          const unit = mQu[3].toUpperCase();
-
-          // 去除行首的序號（如 "1 "、"2 "、"01. "）
-          beforeQty = beforeQty.replace(/^\(?0?\d{1,2}\)?[\.\、\s]+(?=[A-Z0-9\u4e00-\u9fff])/, '').trim();
-
-          // 判斷是否為單行模式（料號跟品名在同一行）
-          let inlineCode = '';
-          let descPart = beforeQty;
-          const mLead = beforeQty.match(leadingCodeRegex);
-          if (mLead) {
-            const candCode = mLead[1].toUpperCase();
-            if (!/^(0[2-9]\d{6,8}|202\d[01]\d[0-3]\d)$/.test(candCode)) {
-              inlineCode = candCode;
-              descPart = mLead[2].trim();
-            }
-          }
-
-          if (current && current.qty === null) {
-            if (inlineCode && !current.itemNo) current.itemNo = inlineCode;
-            current.desc = current.desc ? `${current.desc} ${descPart}` : descPart;
-            current.qty = qty;
-            current.unit = unit;
-          } else {
-            if (current) parsedItems.push(current);
-            current = {
-              itemNo: inlineCode || '待補料號',
-              desc: descPart,
-              qty,
-              unit,
-              uncertain: !inlineCode || markLowConf
-            };
-          }
-          continue;
-        }
-
-        // 3) 若目前已有進行中的品項，且此行屬於折行續接的品名（如 "商用"、"0鐵電鍍-商用"）
-        if (current !== null) {
-          if (!/^[\d,.\s\/-]+$/.test(line) && line.length <= 42) {
-            const sep = /[\u4e00-\u9fff\-\+]$/.test(current.desc) ? '' : ' ';
-            current.desc = (current.desc + sep + line).trim();
-          }
-        }
-      }
-
-      if (current && (current.qty !== null || current.itemNo)) {
-        parsedItems.push(current);
-      }
-
-      // 過濾出有效品項；若只抓到料號還沒抓到數量，仍顯示為待人工確認（避免漏項）
-      itemTableBody.innerHTML = '';
-      let foundCount = 0;
-      for (const it of parsedItems) {
-        const validQty = it.qty !== null && it.qty > 0 ? it.qty : 1;
-        const needCheck = it.uncertain || it.qty === null || it.itemNo === '待補料號';
-        addRow(it.itemNo, it.desc, validQty, it.unit || 'PC', needCheck);
-        foundCount++;
-      }
-
-      renderLineHelper(lines);
-
-      if (foundCount === 0) {
-        document.getElementById('debugDetails').open = true;
-        addRow('', '', 1, 'PC', true);
-        showAlert(
-          'warn',
-          `已抓到${poNoEl.value ? '採購單號（' + escapeHtml(poNoEl.value) + '）' : '文字'}，但未自動配對出明細列。<br>` +
-          `請確認已勾選「自動去除表格黑線」與「強制逐行掃描（PSM 6）」再重新辨識，或展開左下角查看原始文字逐行帶入。`
-        );
-      } else {
-        const missingVendorMsg = vendor ? '' : '（供應商未自動命中，可於左下角點選補入）';
-        showAlert(
-          avgConfidence < 80 ? 'warn' : 'ok',
-          `✓ 解析完成（信心度 ${avgConfidence}%）：採購單號 ${escapeHtml(poNoEl.value || '未抓到')}、共擷取 ${foundCount} 筆明細${missingVendorMsg}，請人工核對後送出。`
-        );
-      }
-
-      updatePostButtonState();
-    }
-
-    function renderLineHelper(lines) {
-      if (!lines || lines.length === 0) {
-        lineHelperBox.style.display = 'none';
-        return;
-      }
-      lineHelperBox.style.display = 'block';
-      lineHelperBox.innerHTML =
-        '<div style="font-weight:600; margin-bottom:6px; color:#0f766e;">逐行 OCR 結果（可直接點選補入）：</div>' +
-        lines.map((line, idx) => {
-          const safe = escapeHtml(line);
-          return `
-            <div class="diag-line">
-              <span class="diag-text">[${idx + 1}] ${safe}</span>
-              <button class="btn btn-secondary" type="button" style="padding:3px 7px; font-size:0.75rem;" onclick="pickAsVendor(${idx})">設為供應商</button>
-              <button class="btn btn-secondary" type="button" style="padding:3px 7px; font-size:0.75rem;" onclick="pickAsItem(${idx})">帶入明細</button>
-            </div>
-          `;
-        }).join('');
-      window._lastParsedLines = lines;
-    }
-
-    function pickAsVendor(idx) {
-      const line = (window._lastParsedLines || [])[idx];
-      if (!line) return;
-      vendorNameEl.value = line
-        .replace(/^(?:供應商|廠商名稱|出貨廠商)\s*[:：]?\s*/, '')
-        .split(/\s*(?:聯絡人|電話|傳真|稅率)/)[0]
-        .trim();
-      vendorNameEl.classList.remove('low-conf');
-    }
-
-    function pickAsItem(idx) {
-      const line = (window._lastParsedLines || [])[idx];
-      if (!line) return;
-      const tokens = line.split(/\s+/);
-      const firstCode = tokens[0] || '';
-      const numMatch = line.match(/\b(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\b/g);
-      const guessedQty = numMatch ? parseFloat(numMatch[0].replace(/,/g, '')) : 1;
-      addRow(firstCode, line, isNaN(guessedQty) ? 1 : guessedQty, 'PC', true);
-    }
-
-    function reparseFromRawText() {
-      parseDeliveryNote(rawTextEl.value, 95);
-    }
-
-    function loadSampleText() {
-      const sample = [
-        '帝凱國際實業股份有限公司',
-        '採購單',
-        '採購單號：33126080008   廠商電話：03-3292-956   採購日期：2026/08/17',
-        '廠商編號：120000015     廠商傳真：03-3295-532   幣別：TWD',
-        '廠商名稱：佳益城企業有限公司   聯絡人：         稅率：5%',
-        '序號 | 品號 / 品名 | 數量 | 單位 | 單價 | 金額 | 到貨日 | 請購單號',
-        'K220017',
-        '1 | 手拉車後輪輪軸心7.9*346mm鐵電鍍- | 2,000 | PC | 11.300 | 22,600 | 2026/10/08',
-        '商用',
-        'K220016',
-        '2 | 手拉車前輪架軸心7.9*55mm+0.2- | 4,000 | PC | 3.800 | 15,200 | 2026/08/17',
-        '0鐵電鍍-商用'
-      ].join('\n');
-      rawTextEl.value = sample;
-      document.getElementById('debugDetails').open = true;
-      parseDeliveryNote(sample, 96);
-    }
-
     function clearAll() {
       currentFile = null;
       loadedImage = null;
+      detectedLayout = null;
       fileInput.value = '';
       previewCanvas.style.display = 'none';
+      detectLegend.style.display = 'none';
       ocrBtn.disabled = true;
       rawTextEl.value = '';
-      lineHelperBox.style.display = 'none';
       poNoEl.value = '';
       vendorNameEl.value = '';
       vendorNoEl.value = '';
@@ -954,9 +1206,6 @@
       }[s]));
     }
 
-    // =========================================================================
-    // 5. 人工覆核與 BC API Payload
-    // =========================================================================
     humanVerified.addEventListener('change', updatePostButtonState);
 
     function updatePostButtonState() {
@@ -967,10 +1216,7 @@
     function mockFetchBC() {
       const po = poNoEl.value.trim();
       if (!po) return alert('請先辨識或輸入採購單號');
-      alert(
-        `【BC 查單串接點】\n` +
-        `將以採購單號「${po}」呼叫 BC AL API，自動回傳系統內 100% 正確的供應商、料號清單與應收數量供點收比對。`
-      );
+      alert(`【BC 查單串接點】\n將以採購單號「${po}」呼叫 BC AL API 查詢系統正式供應商與未收貨明細。`);
     }
 
     function generateUuid() {
