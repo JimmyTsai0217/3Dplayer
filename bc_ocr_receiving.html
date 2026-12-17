@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BC 無條碼送貨單 OCR 收貨系統</title>
+  <style>
+    :root {
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #1e293b;
+      --muted: #64748b;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --danger-bg: #fee2e2;
+      --danger-text: #991b1b;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+    }
+    * { box-sizing: border-box; font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 1180px; margin: 0 auto; }
+    .header {
+      background: var(--card); padding: 16px 20px; border-radius: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .header-title h1 { margin: 0; font-size: 1.25rem; color: var(--primary); }
+    .header-title p { margin: 4px 0 0; font-size: 0.85rem; color: var(--muted); }
+    .status-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+      background: #e2e8f0; color: #334155;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .badge-err { background: var(--danger-bg); color: var(--danger-text); }
+
+    .banner {
+      padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;
+      font-size: 0.88rem; line-height: 1.5; display: none;
+    }
+    .banner-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fcd34d; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card); border-radius: 12px; padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .card h2 {
+      margin: 0 0 14px; font-size: 1.05rem;
+      border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .mode-box {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 12px; margin-bottom: 14px; font-size: 0.88rem;
+    }
+    .mode-box label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .mode-box select, .mode-box input[type="text"] {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: 6px; font-size: 0.9rem; background: #fff;
+    }
+    .mode-hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+
+    .upload-box {
+      border: 2px dashed var(--border); border-radius: 10px; padding: 22px 16px;
+      text-align: center; background: #f8fafc; cursor: pointer; transition: 0.15s;
+    }
+    .upload-box:hover, .upload-box.dragover { border-color: var(--primary); background: #f0fdfa; }
+    canvas#previewCanvas {
+      width: 100%; max-height: 320px; object-fit: contain;
+      margin-top: 12px; border-radius: 8px; border: 1px solid #e2e8f0; display: none;
+      background: #0f172a;
+    }
+
+    .options-row {
+      margin-top: 10px; display: flex; gap: 16px; flex-wrap: wrap;
+      align-items: center; font-size: 0.86rem; color: #334155;
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: none; border-radius: 8px; padding: 10px 16px;
+      font-size: 0.94rem; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-secondary { background: #e2e8f0; color: #334155; font-size: 0.84rem; padding: 7px 12px; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .btn-danger-sm { background: #fee2e2; color: #991b1b; font-size: 0.8rem; padding: 5px 9px; }
+
+    .progress-wrap { margin-top: 12px; display: none; }
+    .progress-bar { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.2s; }
+    .status-text { font-size: 0.84rem; color: #334155; margin-top: 6px; word-break: break-word; }
+
+    .alert {
+      padding: 10px 12px; border-radius: 8px; font-size: 0.86rem;
+      margin-bottom: 12px; display: none; line-height: 1.45;
+    }
+    .alert-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fcd34d; }
+    .alert-danger { background: var(--danger-bg); color: var(--danger-text); border: 1px solid #fca5a5; }
+    .alert-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #86efac; }
+
+    .form-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .form-row label { font-weight: 600; min-width: 82px; font-size: 0.9rem; }
+    input[type="text"], input[type="number"], textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: 6px; font-size: 0.92rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; font-size: 0.88rem; }
+    th { background: #f8fafc; color: #475569; }
+    .low-conf { background: #fef9c3 !important; border-color: #f59e0b !important; }
+
+    details { margin-top: 14px; font-size: 0.85rem; color: #475569; }
+    textarea#rawText { height: 120px; margin-top: 8px; font-family: Consolas, monospace; font-size: 0.8rem; }
+    .log-box {
+      margin-top: 12px; padding: 12px; background: #0f172a; color: #e2e8f0;
+      border-radius: 8px; font-family: Consolas, monospace; font-size: 0.8rem;
+      white-space: pre-wrap; word-break: break-all; display: none; max-height: 280px; overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-title">
+        <h1>BC 無條碼送貨單 OCR 收貨系統</h1>
+        <p>Dynamics 365 Business Central 倉儲輔助收貨原型（支援純文字紙本單據）</p>
+      </div>
+      <div class="status-group">
+        <span id="engineBadge" class="badge">引擎載入中...</span>
+        <span class="badge badge-ok">● 資料最小化：不擷取單價金額</span>
+      </div>
+    </div>
+
+    <div id="fileProtocolBanner" class="banner banner-warn">
+      ⚠️ 偵測到目前是以 <strong>file:///</strong> 直接雙擊開啟。部分瀏覽器會限制本機檔案載入 OCR 背景執行緒（Web Worker）導致報錯。
+      建議雙擊附帶的 <strong>start_local_server.bat</strong>，改用 <code>http://localhost:8080/bc_ocr_receiving.html</code> 開啟。
+    </div>
+
+    <div class="grid">
+      <!-- 左側：引擎模式、拍照上傳與前處理 -->
+      <div class="card">
+        <h2>
+          <span>1. 拍攝或上傳紙本送貨單</span>
+          <button class="btn btn-secondary" type="button" onclick="loadSampleText()">載入測試文字</button>
+        </h2>
+
+        <div class="mode-box">
+          <label for="ocrMode">辨識引擎模式</label>
+          <select id="ocrMode" onchange="onModeChange()">
+            <option value="online_unpkg">模式 1：瀏覽器本機 OCR（unpkg CDN 載入，免架後端）</option>
+            <option value="offline_local">模式 2：完全離線 OCR（讀取 ./libs/，適用封鎖外網環境）</option>
+            <option value="python_bff">模式 3：內網 Python BFF 視覺模型（高準確率，需啟動 ocr_bff_server.py）</option>
+          </select>
+          <div id="bffUrlWrap" style="margin-top:8px; display:none;">
+            <input type="text" id="bffUrl" value="http://localhost:8000/api/ocr/parse-delivery-note" placeholder="內網後端 OCR API 網址" />
+          </div>
+          <div id="modeHint" class="mode-hint">
+            所有影像皆在瀏覽器本機運算，不會上傳至外部伺服器；首次執行會下載繁中辨識模型。
+          </div>
+        </div>
+
+        <div class="upload-box" id="dropZone" onclick="document.getElementById('fileInput').click()">
+          <div style="font-weight:600;">點擊拍照、選擇圖片，或直接將送貨單圖片拖曳到此處</div>
+          <div style="font-size:0.8rem; color:#64748b; margin-top:4px;">支援 JPG / PNG / WebP，建議光線充足、紙張攤平正拍</div>
+          <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none" />
+        </div>
+
+        <canvas id="previewCanvas"></canvas>
+
+        <div class="options-row">
+          <label><input type="checkbox" id="enhanceToggle" checked /> 灰階高對比前處理（提升印刷字辨識率）</label>
+          <label><input type="checkbox" id="binarizeToggle" /> 強黑白二值化（紙張底色偏暗時勾選）</label>
+        </div>
+
+        <button class="btn btn-primary" id="ocrBtn" type="button" disabled>開始 OCR 文字辨識</button>
+
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="status-text" id="statusText">等待操作...</div>
+        </div>
+
+        <details id="debugDetails">
+          <summary>檢視 OCR 原始文字 / 除錯紀錄</summary>
+          <textarea id="rawText" placeholder="執行辨識後會顯示原始純文字，也可手動貼上測試文字後點下方按鈕重新解析..."></textarea>
+          <div style="margin-top:6px; display:flex; gap:8px;">
+            <button class="btn btn-secondary" type="button" onclick="reparseFromRawText()">依上方文字重新解析</button>
+            <button class="btn btn-secondary" type="button" onclick="clearAll()">清空重設</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- 右側：解析結果人工核對與送出 BC -->
+      <div class="card">
+        <h2>2. 辨識結果人工覆核與過帳</h2>
+
+        <div id="confAlert" class="alert"></div>
+
+        <div class="form-row">
+          <label for="poNo">採購單號</label>
+          <input type="text" id="poNo" placeholder="例如：PO-10428" />
+          <button class="btn btn-secondary" type="button" onclick="mockFetchBC()">向 BC 查單</button>
+        </div>
+
+        <div class="form-row">
+          <label for="vendorName">供應商</label>
+          <input type="text" id="vendorName" placeholder="選填（供人工目視核對用）" />
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+          <strong style="font-size:0.92rem;">收貨明細（嚴禁自動過帳，請核對實收數量）</strong>
+          <button class="btn btn-secondary" type="button" onclick="addRow('', '', 1, false)">＋ 新增品項</button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width:30%;">料號 (Item No.)</th>
+              <th style="width:28%;">品名備註</th>
+              <th style="width:18%;">實收數量</th>
+              <th style="width:16%;">狀態</th>
+              <th style="width:8%;">刪除</th>
+            </tr>
+          </thead>
+          <tbody id="itemTableBody">
+            <tr>
+              <td colspan="5" style="text-align:center; color:#94a3b8; padding:22px;">
+                請先於左側上傳送貨單並執行辨識，或點右上角「載入測試文字」體驗解析流程
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style="margin-top:14px; padding:10px 12px; background:#f8fafc; border-radius:8px; font-size:0.86rem;">
+          <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;">
+            <input type="checkbox" id="humanVerified" style="margin-top:3px;" />
+            <span>我已目視核對紙本送貨單，確認<strong>採購單號、料號與實收數量</strong>完全正確（本次僅執行收貨 Receive，不開立發票 Invoice）。</span>
+          </label>
+        </div>
+
+        <button class="btn btn-primary" id="postBtn" type="button" onclick="submitToBC()" disabled>
+          確認並送出至 Business Central 完成收貨
+        </button>
+
+        <div id="apiLog" class="log-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 動態載入 Tesseract.js（優先本機 ./libs/ -> unpkg -> cdnjs -> jsdelivr）
+    // =========================================================================
+    const TESSERACT_SOURCES = [
+      { name: '本機離線 libs', url: './libs/tesseract.min.js', isLocal: true },
+      { name: 'unpkg CDN', url: 'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js', isLocal: false },
+      { name: 'cdnjs CDN', url: 'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js', isLocal: false },
+      { name: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', isLocal: false }
+    ];
+
+    const engineBadge = document.getElementById('engineBadge');
+    const ocrModeEl = document.getElementById('ocrMode');
+    const bffUrlWrap = document.getElementById('bffUrlWrap');
+    const bffUrlEl = document.getElementById('bffUrl');
+    const modeHintEl = document.getElementById('modeHint');
+    const fileProtocolBanner = document.getElementById('fileProtocolBanner');
+
+    let loadedEngineSource = null;
+    let currentFile = null;
+    let loadedImage = null;
+
+    if (window.location.protocol === 'file:') {
+      fileProtocolBanner.style.display = 'block';
+    }
+
+    function loadScriptSequential(index = 0) {
+      if (typeof window.Tesseract !== 'undefined') {
+        engineBadge.textContent = '✓ OCR 引擎就緒';
+        engineBadge.className = 'badge badge-ok';
+        return;
+      }
+      if (index >= TESSERACT_SOURCES.length) {
+        engineBadge.textContent = '✕ 瀏覽器 OCR 無法載入（請改用離線 libs 或 Python BFF）';
+        engineBadge.className = 'badge badge-err';
+        return;
+      }
+      const srcObj = TESSERACT_SOURCES[index];
+      const script = document.createElement('script');
+      script.src = srcObj.url;
+      script.async = true;
+      script.onload = () => {
+        if (typeof window.Tesseract !== 'undefined') {
+          loadedEngineSource = srcObj;
+          engineBadge.textContent = `✓ OCR 引擎就緒（${srcObj.name}）`;
+          engineBadge.className = 'badge badge-ok';
+          if (srcObj.isLocal) {
+            ocrModeEl.value = 'offline_local';
+            onModeChange();
+          }
+        } else {
+          loadScriptSequential(index + 1);
+        }
+      };
+      script.onerror = () => {
+        script.remove();
+        loadScriptSequential(index + 1);
+      };
+      document.head.appendChild(script);
+    }
+
+    loadScriptSequential(0);
+
+    function onModeChange() {
+      const mode = ocrModeEl.value;
+      bffUrlWrap.style.display = mode === 'python_bff' ? 'block' : 'none';
+      if (mode === 'online_unpkg') {
+        modeHintEl.textContent = '所有資源改由 unpkg 載入，避免公司封鎖 jsDelivr；影像於瀏覽器本機運算不上傳。';
+      } else if (mode === 'offline_local') {
+        modeHintEl.textContent = '完全離線運作！請先執行 download_offline_libs.ps1 下載 ./libs/ 檔案，並透過 start_local_server.bat 開啟網頁。';
+      } else {
+        modeHintEl.textContent = '將圖片傳至公司內網 FastAPI（Ollama 視覺模型）直接輸出結構化 JSON，最適合複雜多欄送貨單。';
+      }
+    }
+
+    // =========================================================================
+    // 2. 圖片載入、拖曳與 Canvas 影像前處理
+    // =========================================================================
+    const fileInput = document.getElementById('fileInput');
+    const dropZone = document.getElementById('dropZone');
+    const previewCanvas = document.getElementById('previewCanvas');
+    const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
+    const ocrBtn = document.getElementById('ocrBtn');
+    const enhanceToggle = document.getElementById('enhanceToggle');
+    const binarizeToggle = document.getElementById('binarizeToggle');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const statusText = document.getElementById('statusText');
+    const rawTextEl = document.getElementById('rawText');
+    const confAlert = document.getElementById('confAlert');
+    const poNoEl = document.getElementById('poNo');
+    const vendorNameEl = document.getElementById('vendorName');
+    const itemTableBody = document.getElementById('itemTableBody');
+    const humanVerified = document.getElementById('humanVerified');
+    const postBtn = document.getElementById('postBtn');
+    const apiLog = document.getElementById('apiLog');
+
+    fileInput.addEventListener('change', (e) => handleSelectedFile(e.target.files[0]));
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleSelectedFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    enhanceToggle.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
+    binarizeToggle.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
+
+    function handleSelectedFile(file) {
+      if (!file) return;
+      currentFile = file;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          loadedImage = img;
+          renderCanvas();
+          ocrBtn.disabled = false;
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function renderCanvas() {
+      const maxWidth = 1800;
+      const scale = Math.min(1, maxWidth / loadedImage.width);
+      previewCanvas.width = Math.round(loadedImage.width * scale);
+      previewCanvas.height = Math.round(loadedImage.height * scale);
+      ctx.drawImage(loadedImage, 0, 0, previewCanvas.width, previewCanvas.height);
+
+      if (enhanceToggle.checked || binarizeToggle.checked) {
+        const imgData = ctx.getImageData(0, 0, previewCanvas.width, previewCanvas.height);
+        const data = imgData.data;
+        const contrast = 1.4;
+        for (let i = 0; i < data.length; i += 4) {
+          let gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          if (enhanceToggle.checked) {
+            gray = ((gray - 128) * contrast) + 128;
+            gray = Math.max(0, Math.min(255, gray));
+          }
+          if (binarizeToggle.checked) {
+            gray = gray > 155 ? 255 : 0;
+          }
+          data[i] = data[i + 1] = data[i + 2] = gray;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+      previewCanvas.style.display = 'block';
+    }
+
+    // =========================================================================
+    // 3. 執行 OCR（三種模式統一入口，含完整錯誤診斷）
+    // =========================================================================
+    ocrBtn.addEventListener('click', async () => {
+      if (!loadedImage) return;
+      const mode = ocrModeEl.value;
+      ocrBtn.disabled = true;
+      progressWrap.style.display = 'block';
+      confAlert.style.display = 'none';
+      progressFill.style.width = '5%';
+
+      try {
+        if (mode === 'python_bff') {
+          await runPythonBffOcr();
+        } else {
+          await runBrowserTesseractOcr(mode);
+        }
+      } catch (err) {
+        console.error('OCR 詳細錯誤物件：', err);
+        const detail = formatError(err);
+        statusText.textContent = '辨識發生錯誤：' + detail;
+        showAlert('danger',
+          `辨識失敗：${detail}<br>` +
+          `排查建議：(1) 請按 F12 查看 Network 紅字項目；(2) 若使用 file:/// 開啟，請改執行 start_local_server.bat；(3) 若公司封鎖所有 CDN，請執行 download_offline_libs.ps1 後切換為「模式 2：完全離線 OCR」。`
+        );
+      } finally {
+        ocrBtn.disabled = false;
+      }
+    });
+
+    function formatError(err) {
+      if (!err) return '未知錯誤（空白例外）';
+      if (typeof err === 'string') return err;
+      if (err.message) return err.message;
+      if (err.type) return `事件錯誤 (${err.type})，常見原因為 Worker 檔案或語言包無法下載／被 CORS 攔截`;
+      try { return JSON.stringify(err); } catch (_) { return String(err); }
+    }
+
+    async function runBrowserTesseractOcr(mode) {
+      if (typeof window.Tesseract === 'undefined') {
+        throw new Error('Tesseract 主程式尚未載入（可能被公司防火牆封鎖 CDN）。請下載離線檔至 ./libs/ 或改用模式 3。');
+      }
+
+      const logger = (m) => {
+        if (m.status === 'recognizing text') {
+          const pct = Math.max(10, Math.round(m.progress * 100));
+          progressFill.style.width = pct + '%';
+          statusText.textContent = `文字辨識中... ${pct}%`;
+        } else if (m.status) {
+          statusText.textContent = `引擎狀態：${m.status}`;
+        }
+      };
+
+      let worker;
+      if (mode === 'offline_local') {
+        statusText.textContent = '載入本機離線 OCR 核心與繁中/英文語言包（./libs/）...';
+        worker = await Tesseract.createWorker(['chi_tra', 'eng'], 1, {
+          workerPath: './libs/worker.min.js',
+          corePath: './libs/tesseract-core-lstm.wasm.js',
+          langPath: './libs/lang-data',
+          logger
+        });
+      } else {
+        // 全部路徑鎖定 unpkg，避免內部偷連被封鎖的 cdn.jsdelivr.net
+        // 僅載入 chi_tra（包含繁體中文與基本英數），避免單一套件目錄缺少 eng 報 404
+        statusText.textContent = '透過 unpkg 載入 OCR 核心與繁中語言包（首次需下載約 15MB 快取）...';
+        worker = await Tesseract.createWorker('chi_tra', 1, {
+          workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js',
+          corePath: 'https://unpkg.com/tesseract.js-core@5.1.0',
+          langPath: 'https://unpkg.com/@tesseract.js-data/chi_tra/4.0.0_best_int',
+          logger
+        });
+      }
+
+      try {
+        const { data } = await worker.recognize(previewCanvas);
+        rawTextEl.value = data.text || '';
+        const avgConfidence = Math.round(data.confidence || 0);
+        progressFill.style.width = '100%';
+        statusText.textContent = `辨識完成（整體信心度：${avgConfidence}%）`;
+
+        if (avgConfidence < 80) {
+          showAlert('danger', `⚠️ 辨識整體信心度偏低（${avgConfidence}%），請務必對照紙本逐欄修正，切勿直接送出！`);
+        } else if (avgConfidence < 93) {
+          showAlert('warn', `ℹ️ 辨識信心度 ${avgConfidence}%，黃底欄位請特別核對易混淆數字（如 8/3、0/O、1/7）。`);
+        } else {
+          showAlert('ok', `✓ 辨識完成（信心度 ${avgConfidence}%），請人工確認明細後勾選覆核送出。`);
+        }
+
+        parseDeliveryNote(data.text || '', avgConfidence < 88);
+      } finally {
+        if (worker) await worker.terminate();
+      }
+    }
+
+    async function runPythonBffOcr() {
+      const endpoint = bffUrlEl.value.trim();
+      if (!endpoint) throw new Error('請填寫內網 Python BFF API 網址');
+      statusText.textContent = `傳送圖片至內網視覺模型服務（${endpoint}）...`;
+      progressFill.style.width = '35%';
+
+      const formData = new FormData();
+      if (currentFile) {
+        formData.append('file', currentFile);
+      } else {
+        const blob = await new Promise((resolve) => previewCanvas.toBlob(resolve, 'image/jpeg', 0.92));
+        formData.append('file', blob, 'delivery_note.jpg');
+      }
+
+      const resp = await fetch(endpoint, { method: 'POST', body: formData });
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`後端回應 HTTP ${resp.status}：${errText}`);
+      }
+
+      const result = await resp.json();
+      progressFill.style.width = '100%';
+      statusText.textContent = '內網視覺模型解析完成！';
+      rawTextEl.value = JSON.stringify(result, null, 2);
+
+      poNoEl.value = result.poNo || '';
+      vendorNameEl.value = result.vendorName || '';
+      itemTableBody.innerHTML = '';
+
+      const lines = Array.isArray(result.lines) ? result.lines : [];
+      if (lines.length === 0) {
+        addRow('', '', 1, true);
+        showAlert('warn', '視覺模型未擷取到明確品項，請手動新增或檢查原圖清晰度。');
+      } else {
+        let needReviewCount = 0;
+        for (const l of lines) {
+          const flagged = Boolean(l.needsReview) || !l.itemNo || !(Number(l.qtyToReceive) > 0);
+          if (flagged) needReviewCount++;
+          addRow(l.itemNo || '', l.description || '', l.qtyToReceive || 1, flagged);
+        }
+        if (needReviewCount > 0) {
+          showAlert('warn', `ℹ️ 解析完成，共 ${lines.length} 筆明細，其中 ${needReviewCount} 筆標記為黃底需人工特別覆核。`);
+        } else {
+          showAlert('ok', `✓ 內網視覺模型解析完成，共擷取 ${lines.length} 筆明細，請人工確認後過帳。`);
+        }
+      }
+      updatePostButtonState();
+    }
+
+    // =========================================================================
+    // 4. 純文字送貨單規則解析（可依貴公司料號與採購單編碼調整 Regex）
+    // =========================================================================
+    function parseDeliveryNote(text, markLowConf) {
+      const normalized = text
+        .replace(/：/g, ':')
+        .replace(/，/g, ',')
+        .replace(/[　\t]+/g, ' ');
+
+      // 擷取採購單號（支援 PO-10428 / PO202612001 / 採購單號: XXXX）
+      const poMatch =
+        normalized.match(/\b(PO[-_]?\d{4,14})\b/i) ||
+        normalized.match(/(?:採購單號|訂單編號|採購單|PO\s*No\.?)\s*[:#]?\s*([A-Z0-9-]{4,24})/i);
+
+      poNoEl.value = poMatch ? poMatch[1].toUpperCase() : '';
+      poNoEl.classList.toggle('low-conf', !poNoEl.value || markLowConf);
+
+      // 擷取供應商名稱（選填）
+      const vendorMatch = normalized.match(/(?:供應商|廠商名稱|出貨廠商)\s*[:：]?\s*([^\r\n]{2,30})/);
+      vendorNameEl.value = vendorMatch ? vendorMatch[1].trim() : '';
+
+      // 逐行擷取料號與數量
+      itemTableBody.innerHTML = '';
+      const lines = normalized.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      // 匹配範例：ITEM-20411 工業級不鏽鋼螺栓 10 PCS  或  A100-002  25個
+      const itemRegex = /\b([A-Z]{1,6}[-_]?[0-9A-Z]{3,14})\b(?:\s+([^\d\r\n]{1,28}))?.*?\b(\d+(?:\.\d+)?)\s*(?:PCS|EA|PC|個|支|箱|組|包|盒|KG|G|SET|台|套)?\b/i;
+
+      let foundCount = 0;
+      for (const line of lines) {
+        if (poNoEl.value && line.toUpperCase().includes(poNoEl.value)) continue;
+        // 略過日期行（如 2026/12/17 或 2026-12-17）
+        if (/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/.test(line)) continue;
+
+        const m = line.match(itemRegex);
+        if (m) {
+          const itemNo = m[1].toUpperCase();
+          // 排除誤判為純數字或常見單據字詞
+          if (/^(DATE|PAGE|TEL|FAX|QTY|TOTAL|NO)$/i.test(itemNo)) continue;
+          const desc = (m[2] || '').trim();
+          const qty = parseFloat(m[3]);
+          if (qty > 0 && qty < 1000000) {
+            addRow(itemNo, desc, qty, markLowConf);
+            foundCount++;
+          }
+        }
+      }
+
+      if (foundCount === 0) {
+        addRow('', '', 1, true);
+      }
+      updatePostButtonState();
+    }
+
+    function reparseFromRawText() {
+      parseDeliveryNote(rawTextEl.value, false);
+      showAlert('ok', '已依原始文字區塊重新解析完成。');
+    }
+
+    function loadSampleText() {
+      const sample = [
+        '送貨單 / 銷貨憑單',
+        '供應商：台灣工業製造股份有限公司',
+        '採購單號：PO-10428',
+        '到貨日期：2026/12/17',
+        '----------------------------------------',
+        'ITEM-20411 工業級不鏽鋼螺栓 M8x40  10 PCS',
+        'ITEM-20412 耐高溫橡膠密封墊圈 DN50 25 PCS',
+        'ITEM-20413 高強度合金固定支架      5 PCS'
+      ].join('\n');
+      rawTextEl.value = sample;
+      document.getElementById('debugDetails').open = true;
+      parseDeliveryNote(sample, false);
+      showAlert('ok', '已載入模擬送貨單文字並完成解析，可測試右側覆核與過帳 Payload 輸出。');
+    }
+
+    function clearAll() {
+      currentFile = null;
+      loadedImage = null;
+      fileInput.value = '';
+      previewCanvas.style.display = 'none';
+      ocrBtn.disabled = true;
+      rawTextEl.value = '';
+      poNoEl.value = '';
+      vendorNameEl.value = '';
+      confAlert.style.display = 'none';
+      apiLog.style.display = 'none';
+      progressWrap.style.display = 'none';
+      humanVerified.checked = false;
+      itemTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:22px;">已清空，請重新上傳送貨單</td></tr>';
+      updatePostButtonState();
+    }
+
+    function showAlert(type, htmlMsg) {
+      confAlert.className = 'alert ' + (type === 'danger' ? 'alert-danger' : type === 'warn' ? 'alert-warn' : 'alert-ok');
+      confAlert.innerHTML = htmlMsg;
+      confAlert.style.display = 'block';
+    }
+
+    function addRow(itemNo = '', desc = '', qty = 1, isLowConf = false) {
+      if (itemTableBody.querySelector('td[colspan]')) {
+        itemTableBody.innerHTML = '';
+      }
+      const tr = document.createElement('tr');
+      const warnClass = isLowConf ? 'low-conf' : '';
+      tr.innerHTML = `
+        <td><input type="text" class="item-no ${warnClass}" value="${escapeHtml(itemNo)}" placeholder="輸入料號" /></td>
+        <td><input type="text" class="item-desc" value="${escapeHtml(desc)}" placeholder="品名規格（選填）" /></td>
+        <td><input type="number" class="item-qty ${warnClass}" value="${qty}" min="0.001" step="any" /></td>
+        <td style="font-size:0.8rem; font-weight:600; color:${isLowConf ? '#b45309' : '#15803d'};">
+          ${isLowConf ? '待人工確認' : '已擷取'}
+        </td>
+        <td><button class="btn btn-danger-sm" type="button" onclick="this.closest('tr').remove(); updatePostButtonState();">✕</button></td>
+      `;
+      itemTableBody.appendChild(tr);
+      updatePostButtonState();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (s) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    // =========================================================================
+    // 5. 人工覆核鎖定與 BC API 收貨 Payload 組裝（含防重複 Request-ID）
+    // =========================================================================
+    humanVerified.addEventListener('change', updatePostButtonState);
+
+    function updatePostButtonState() {
+      const hasRows = itemTableBody.querySelectorAll('.item-no').length > 0;
+      postBtn.disabled = !(humanVerified.checked && hasRows);
+    }
+
+    function mockFetchBC() {
+      const po = poNoEl.value.trim();
+      if (!po) return alert('請先辨識或輸入採購單號');
+      alert(
+        `【BC 查單串接點】\n` +
+        `正式環境將呼叫內網 BFF -> GET /api/custom/receiving/v1.0/purchaseOrders('${po}')\n` +
+        `建議以 BC 系統內的正式料號為主清單，並把 OCR 抓到的數量自動填入核對，避免錯料入帳。`
+      );
+    }
+
+    function generateUuid() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return 'req-' + Date.now() + '-' + Math.random().toString(16).slice(2, 10);
+    }
+
+    async function submitToBC() {
+      const poNo = poNoEl.value.trim();
+      if (!poNo) return alert('請填寫採購單號');
+
+      const lines = [];
+      for (const tr of itemTableBody.querySelectorAll('tr')) {
+        const itemNo = tr.querySelector('.item-no')?.value.trim();
+        const qty = parseFloat(tr.querySelector('.item-qty')?.value);
+        if (!itemNo || isNaN(qty) || qty <= 0) {
+          return alert('請確認每一列料號與實收數量（須大於 0）均填寫正確');
+        }
+        lines.push({ itemNo, qtyToReceive: qty });
+      }
+
+      // 防連點鎖定
+      postBtn.disabled = true;
+      postBtn.textContent = '傳送中，請勿重複點擊...';
+
+      const payload = {
+        requestId: generateUuid(), // 冪等性保護 ID，供 BC AL 端防重複過帳
+        documentNo: poNo,
+        source: 'WEB_OCR_RECEIVING',
+        receiveOnly: true,         // 資安強制原則：BC AL 端須寫死 Invoice := false
+        timestamp: new Date().toISOString(),
+        lines
+      };
+
+      // 正式串接範例：
+      // const res = await fetch('/api/bc/post-receive', {
+      //   method: 'POST',
+      //   headers: { 'Content-Type': 'application/json' },
+      //   body: JSON.stringify(payload)
+      // });
+
+      apiLog.style.display = 'block';
+      apiLog.textContent =
+        '【模擬送出至內網 BFF / BC AL API 的 JSON Payload】\n' +
+        JSON.stringify(payload, null, 2);
+
+      setTimeout(() => {
+        postBtn.textContent = '確認並送出至 Business Central 完成收貨';
+        humanVerified.checked = false;
+        updatePostButtonState();
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
