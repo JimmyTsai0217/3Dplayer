@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BC 無條碼送貨單 OCR 收貨系統 v2</title>
+  <title>BC 無條碼送貨單／採購單 OCR 收貨系統 v3</title>
   <style>
     :root {
       --primary: #0f766e;
@@ -22,7 +22,7 @@
     }
     * { box-sizing: border-box; font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-    .container { max-width: 1200px; margin: 0 auto; }
+    .container { max-width: 1220px; margin: 0 auto; }
     .header {
       background: var(--card); padding: 16px 20px; border-radius: 12px;
       display: flex; justify-content: space-between; align-items: center;
@@ -46,8 +46,8 @@
     }
     .banner-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #fcd34d; }
 
-    .grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 16px; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .grid { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; }
+    @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
 
     .card {
       background: var(--card); border-radius: 12px; padding: 20px;
@@ -76,15 +76,17 @@
     }
     .upload-box:hover, .upload-box.dragover { border-color: var(--primary); background: #f0fdfa; }
     canvas#previewCanvas {
-      width: 100%; max-height: 300px; object-fit: contain;
+      width: 100%; max-height: 310px; object-fit: contain;
       margin-top: 12px; border-radius: 8px; border: 1px solid #e2e8f0; display: none;
-      background: #0f172a;
+      background: #ffffff;
     }
 
     .options-row {
-      margin-top: 10px; display: flex; gap: 14px; flex-wrap: wrap;
-      align-items: center; font-size: 0.85rem; color: #334155;
+      margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px;
+      font-size: 0.84rem; color: #334155;
     }
+    @media (max-width: 560px) { .options-row { grid-template-columns: 1fr; } }
+
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       border: none; border-radius: 8px; padding: 10px 16px;
@@ -110,14 +112,17 @@
     .alert-danger { background: var(--danger-bg); color: var(--danger-text); border: 1px solid #fca5a5; }
     .alert-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #86efac; }
 
-    .form-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .form-row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
     .form-row label { font-weight: 600; min-width: 82px; font-size: 0.9rem; }
+    .form-row-2col { display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px; margin-bottom: 10px; }
+    @media (max-width: 600px) { .form-row-2col { grid-template-columns: 1fr; } }
+
     input[type="text"], input[type="number"], textarea {
       width: 100%; padding: 8px 10px; border: 1px solid var(--border);
       border-radius: 6px; font-size: 0.92rem;
     }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; font-size: 0.88rem; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 5px; text-align: left; font-size: 0.88rem; }
     th { background: #f8fafc; color: #475569; }
     .low-conf { background: #fef9c3 !important; border-color: #f59e0b !important; }
 
@@ -125,7 +130,7 @@
     textarea#rawText { height: 140px; margin-top: 8px; font-family: Consolas, monospace; font-size: 0.8rem; }
     .diag-box {
       margin-top: 8px; padding: 10px; background: #f8fafc; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 0.8rem; color: #334155; max-height: 180px; overflow: auto;
+      border-radius: 8px; font-size: 0.8rem; color: #334155; max-height: 190px; overflow: auto;
     }
     .diag-line {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -144,8 +149,8 @@
   <div class="container">
     <div class="header">
       <div class="header-title">
-        <h1>BC 無條碼送貨單 OCR 收貨系統（v2 台灣送貨單強化解析版）</h1>
-        <p>支援抬頭公司名自動擷取、表格框線去雜訊、純數字／英數料號與多欄數量辨識</p>
+        <h1>BC 無條碼送貨單／採購單 OCR 收貨系統（v3 表格多行強化版）</h1>
+        <p>專為多行品號／品名儲存格、千分位數量（如 2,000 PC）與有格線採購單優化</p>
       </div>
       <div class="status-group">
         <span id="engineBadge" class="badge">引擎載入中...</span>
@@ -154,15 +159,15 @@
     </div>
 
     <div id="fileProtocolBanner" class="banner banner-warn">
-      ⚠️ 偵測到目前是以 <strong>file:///</strong> 直接雙擊開啟。建議雙擊 <strong>start_local_server.bat</strong>，改用 <code>http://localhost:8080/bc_ocr_receiving.html</code> 開啟以避免瀏覽器封鎖 Web Worker。
+      ⚠️ 偵測到目前是以 <strong>file:///</strong> 直接雙擊開啟。建議雙擊 <strong>start_local_server.bat</strong>，改用 <code>http://localhost:8080/bc_ocr_receiving.html</code> 開啟。
     </div>
 
     <div class="grid">
       <!-- 左側：引擎模式、拍照上傳與前處理 -->
       <div class="card">
         <h2>
-          <span>1. 拍攝或上傳紙本送貨單</span>
-          <button class="btn btn-secondary" type="button" onclick="loadSampleText()">載入台灣送貨單範例</button>
+          <span>1. 拍攝或上傳紙本單據</span>
+          <button class="btn btn-secondary" type="button" onclick="loadSampleText()">載入採購單範例測試</button>
         </h2>
 
         <div class="mode-box">
@@ -176,12 +181,12 @@
             <input type="text" id="bffUrl" value="http://localhost:8000/api/ocr/parse-delivery-note" placeholder="內網後端 OCR API 網址" />
           </div>
           <div id="modeHint" class="mode-hint">
-            所有影像皆在瀏覽器本機運算不上傳；已針對台灣廠商送貨單優化解析規則。
+            已啟用自動放大解析度、去表格黑線與 PSM 6 逐行掃描，大幅提升多行儲存格辨識率。
           </div>
         </div>
 
         <div class="upload-box" id="dropZone" onclick="document.getElementById('fileInput').click()">
-          <div style="font-weight:600;">點擊拍照、選擇圖片，或將送貨單圖片拖曳到此處</div>
+          <div style="font-weight:600;">點擊拍照、選擇圖片，或將單據圖片拖曳到此處</div>
           <div style="font-size:0.8rem; color:#64748b; margin-top:4px;">支援 JPG / PNG / WebP，請確認圖片為正向（0 度）</div>
           <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none" />
         </div>
@@ -189,8 +194,10 @@
         <canvas id="previewCanvas"></canvas>
 
         <div class="options-row">
-          <label><input type="checkbox" id="enhanceToggle" checked /> 灰階高對比前處理</label>
-          <label><input type="checkbox" id="binarizeToggle" /> 強黑白二值化（底色暗再勾）</label>
+          <label><input type="checkbox" id="removeGridToggle" checked /> 自動去除表格黑線（推薦）</label>
+          <label><input type="checkbox" id="psm6Toggle" checked /> 強制逐行掃描（PSM 6，防錯欄）</label>
+          <label><input type="checkbox" id="enhanceToggle" checked /> 自動放大 2x + 高對比強化</label>
+          <label><input type="checkbox" id="binarizeToggle" /> 強黑白二值化（底色偏暗再勾）</label>
         </div>
 
         <button class="btn btn-primary" id="ocrBtn" type="button" disabled>開始 OCR 文字辨識</button>
@@ -201,7 +208,7 @@
         </div>
 
         <details id="debugDetails">
-          <summary>檢視 OCR 原始文字與逐行點選帶入工具（未自動命中時可點選帶入）</summary>
+          <summary>檢視 OCR 原始文字與逐行點選帶入工具</summary>
           <textarea id="rawText" placeholder="執行辨識後會顯示原始純文字，也可手動修改後按重新解析..."></textarea>
           <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-secondary" type="button" onclick="reparseFromRawText()">依上方文字重新解析</button>
@@ -219,34 +226,41 @@
 
         <div class="form-row">
           <label for="poNo">採購單號</label>
-          <input type="text" id="poNo" placeholder="例如：PO-10428" />
+          <input type="text" id="poNo" placeholder="例如：33126080008" />
           <button class="btn btn-secondary" type="button" onclick="mockFetchBC()">向 BC 查單</button>
         </div>
 
-        <div class="form-row">
-          <label for="vendorName">供應商</label>
-          <input type="text" id="vendorName" placeholder="自動抓取單據抬頭或供應商欄位" />
+        <div class="form-row-2col">
+          <div class="form-row" style="margin-bottom:0;">
+            <label for="vendorName">供應商</label>
+            <input type="text" id="vendorName" placeholder="自動抓取廠商名稱" />
+          </div>
+          <div class="form-row" style="margin-bottom:0;">
+            <label for="vendorNo" style="min-width:68px;">廠商編號</label>
+            <input type="text" id="vendorNo" placeholder="選填" />
+          </div>
         </div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-          <strong style="font-size:0.92rem;">收貨明細（請核對紙本實收數量）</strong>
-          <button class="btn btn-secondary" type="button" onclick="addRow('', '', 1, false)">＋ 新增品項</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
+          <strong style="font-size:0.92rem;">收貨明細（已支援多行品名自動合併與千分位數量）</strong>
+          <button class="btn btn-secondary" type="button" onclick="addRow('', '', 1, 'PC', false)">＋ 新增品項</button>
         </div>
 
         <table>
           <thead>
             <tr>
-              <th style="width:28%;">料號 (Item No.)</th>
-              <th style="width:30%;">品名規格</th>
-              <th style="width:18%;">實收數量</th>
-              <th style="width:16%;">狀態</th>
-              <th style="width:8%;">刪除</th>
+              <th style="width:22%;">料號 (Item No.)</th>
+              <th style="width:36%;">品名規格</th>
+              <th style="width:16%;">實收數量</th>
+              <th style="width:10%;">單位</th>
+              <th style="width:10%;">狀態</th>
+              <th style="width:6%;">刪</th>
             </tr>
           </thead>
           <tbody id="itemTableBody">
             <tr>
-              <td colspan="5" style="text-align:center; color:#94a3b8; padding:22px;">
-                請先於左側上傳送貨單並執行辨識，或點「載入台灣送貨單範例」測試
+              <td colspan="6" style="text-align:center; color:#94a3b8; padding:22px;">
+                請先於左側上傳單據並執行辨識，或點「載入採購單範例測試」
               </td>
             </tr>
           </tbody>
@@ -255,7 +269,7 @@
         <div style="margin-top:14px; padding:10px 12px; background:#f8fafc; border-radius:8px; font-size:0.86rem;">
           <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;">
             <input type="checkbox" id="humanVerified" style="margin-top:3px;" />
-            <span>我已目視核對紙本送貨單，確認<strong>採購單號、料號與實收數量</strong>完全正確（本次僅執行收貨 Receive，不開立發票 Invoice）。</span>
+            <span>我已目視核對紙本單據，確認<strong>採購單號、料號與實收數量</strong>完全正確（本次僅執行收貨 Receive，不開立發票 Invoice）。</span>
           </label>
         </div>
 
@@ -342,13 +356,15 @@
     }
 
     // =========================================================================
-    // 2. 圖片載入與 Canvas 影像前處理
+    // 2. 圖片載入與 Canvas 影像前處理（自動放大 + 去除表格直線黑框）
     // =========================================================================
     const fileInput = document.getElementById('fileInput');
     const dropZone = document.getElementById('dropZone');
     const previewCanvas = document.getElementById('previewCanvas');
     const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
     const ocrBtn = document.getElementById('ocrBtn');
+    const removeGridToggle = document.getElementById('removeGridToggle');
+    const psm6Toggle = document.getElementById('psm6Toggle');
     const enhanceToggle = document.getElementById('enhanceToggle');
     const binarizeToggle = document.getElementById('binarizeToggle');
     const progressWrap = document.getElementById('progressWrap');
@@ -359,6 +375,7 @@
     const confAlert = document.getElementById('confAlert');
     const poNoEl = document.getElementById('poNo');
     const vendorNameEl = document.getElementById('vendorName');
+    const vendorNoEl = document.getElementById('vendorNo');
     const itemTableBody = document.getElementById('itemTableBody');
     const humanVerified = document.getElementById('humanVerified');
     const postBtn = document.getElementById('postBtn');
@@ -373,8 +390,9 @@
       if (e.dataTransfer.files && e.dataTransfer.files[0]) handleSelectedFile(e.dataTransfer.files[0]);
     });
 
-    enhanceToggle.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
-    binarizeToggle.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
+    [removeGridToggle, enhanceToggle, binarizeToggle].forEach((el) => {
+      el.addEventListener('change', () => { if (loadedImage) renderCanvas(); });
+    });
 
     function handleSelectedFile(file) {
       if (!file) return;
@@ -393,34 +411,107 @@
     }
 
     function renderCanvas() {
-      const maxWidth = 1800;
-      const scale = Math.min(1, maxWidth / loadedImage.width);
-      previewCanvas.width = Math.round(loadedImage.width * scale);
-      previewCanvas.height = Math.round(loadedImage.height * scale);
-      ctx.drawImage(loadedImage, 0, 0, previewCanvas.width, previewCanvas.height);
+      // 小圖自動放大至 ~1900px 寬（如 942px -> 1884px），大幅提高中文細字與數字辨識率
+      let scale = 1;
+      if (enhanceToggle.checked && loadedImage.width < 1500) {
+        scale = Math.min(2.2, 1900 / loadedImage.width);
+      } else if (loadedImage.width > 2400) {
+        scale = 2400 / loadedImage.width;
+      }
 
-      if (enhanceToggle.checked || binarizeToggle.checked) {
-        const imgData = ctx.getImageData(0, 0, previewCanvas.width, previewCanvas.height);
+      const W = Math.round(loadedImage.width * scale);
+      const H = Math.round(loadedImage.height * scale);
+      previewCanvas.width = W;
+      previewCanvas.height = H;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(loadedImage, 0, 0, W, H);
+
+      if (enhanceToggle.checked || binarizeToggle.checked || removeGridToggle.checked) {
+        const imgData = ctx.getImageData(0, 0, W, H);
         const data = imgData.data;
-        const contrast = 1.4;
-        for (let i = 0; i < data.length; i += 4) {
-          let gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const grayArr = new Uint8Array(W * H);
+        const contrast = 1.35;
+
+        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+          let g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
           if (enhanceToggle.checked) {
-            gray = ((gray - 128) * contrast) + 128;
-            gray = Math.max(0, Math.min(255, gray));
+            g = ((g - 128) * contrast) + 128;
+            g = g < 0 ? 0 : g > 255 ? 255 : g;
           }
           if (binarizeToggle.checked) {
-            gray = gray > 155 ? 255 : 0;
+            g = g > 165 ? 255 : 0;
           }
-          data[i] = data[i + 1] = data[i + 2] = gray;
+          grayArr[p] = g;
+        }
+
+        // 自動移除表格長橫線與長直線，避免被 Tesseract 誤認為 "|"、"I" 或造成表格跳欄
+        if (removeGridToggle.checked) {
+          const eraseMask = new Uint8Array(W * H);
+          const darkThreshold = 175;
+          const minHRun = Math.floor(W * 0.22);
+          const minVRun = Math.floor(H * 0.12);
+
+          // 偵測長橫線
+          for (let y = 0; y < H; y++) {
+            const rowOff = y * W;
+            let runStart = -1;
+            for (let x = 0; x <= W; x++) {
+              const isDark = x < W && grayArr[rowOff + x] < darkThreshold;
+              if (isDark && runStart === -1) {
+                runStart = x;
+              } else if (!isDark && runStart !== -1) {
+                if (x - runStart >= minHRun) {
+                  const y0 = Math.max(0, y - 1);
+                  const y1 = Math.min(H - 1, y + 1);
+                  for (let yy = y0; yy <= y1; yy++) {
+                    const o = yy * W;
+                    for (let xx = runStart; xx < x; xx++) eraseMask[o + xx] = 1;
+                  }
+                }
+                runStart = -1;
+              }
+            }
+          }
+
+          // 偵測長直線
+          for (let x = 0; x < W; x++) {
+            let runStart = -1;
+            for (let y = 0; y <= H; y++) {
+              const isDark = y < H && grayArr[y * W + x] < darkThreshold;
+              if (isDark && runStart === -1) {
+                runStart = y;
+              } else if (!isDark && runStart !== -1) {
+                if (y - runStart >= minVRun) {
+                  const x0 = Math.max(0, x - 1);
+                  const x1 = Math.min(W - 1, x + 1);
+                  for (let yy = runStart; yy < y; yy++) {
+                    const o = yy * W;
+                    for (let xx = x0; xx <= x1; xx++) eraseMask[o + xx] = 1;
+                  }
+                }
+                runStart = -1;
+              }
+            }
+          }
+
+          for (let p = 0; p < W * H; p++) {
+            if (eraseMask[p]) grayArr[p] = 255;
+          }
+        }
+
+        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+          const g = grayArr[p];
+          data[i] = data[i + 1] = data[i + 2] = g;
         }
         ctx.putImageData(imgData, 0, 0);
       }
+
       previewCanvas.style.display = 'block';
     }
 
     // =========================================================================
-    // 3. 執行 OCR
+    // 3. 執行 OCR（強制 PSM 6 逐行讀取表格）
     // =========================================================================
     ocrBtn.addEventListener('click', async () => {
       if (!loadedImage) return;
@@ -488,6 +579,13 @@
       }
 
       try {
+        if (psm6Toggle.checked) {
+          // PSM 6 = 假設單一均勻區塊，強制由左到右逐行讀取，防止表格被拆成直欄跳行
+          await worker.setParameters({
+            tessedit_pageseg_mode: '6',
+            preserve_interword_spaces: '1'
+          });
+        }
         const { data } = await worker.recognize(previewCanvas);
         rawTextEl.value = data.text || '';
         const avgConfidence = Math.round(data.confidence || 0);
@@ -523,16 +621,17 @@
 
       poNoEl.value = result.poNo || '';
       vendorNameEl.value = result.vendorName || '';
+      vendorNoEl.value = result.vendorNo || '';
       itemTableBody.innerHTML = '';
 
       const lines = Array.isArray(result.lines) ? result.lines : [];
       if (lines.length === 0) {
-        addRow('', '', 1, true);
+        addRow('', '', 1, 'PC', true);
         showAlert('warn', '視覺模型未擷取到明確品項，請手動新增或檢查原圖清晰度。');
       } else {
         lines.forEach((l) => {
           const flagged = Boolean(l.needsReview) || !l.itemNo || !(Number(l.qtyToReceive) > 0);
-          addRow(l.itemNo || '', l.description || '', l.qtyToReceive || 1, flagged);
+          addRow(l.itemNo || '', l.description || '', l.qtyToReceive || 1, l.unit || 'PC', flagged);
         });
         showAlert('ok', `✓ 內網視覺模型解析完成，共擷取 ${lines.length} 筆明細，請人工核對後過帳。`);
       }
@@ -540,27 +639,40 @@
     }
 
     // =========================================================================
-    // 4. 台灣廠商送貨單強化解析引擎（v2）
+    // 4. v3 台灣採購單／送貨單「多行表格狀態機」解析引擎
     // =========================================================================
     function cleanOcrText(raw) {
-      return raw
-        // 全形符號轉半形
-        .replace(/：/g, ':')
-        .replace(/，/g, ',')
-        .replace(/（/g, '(')
-        .replace(/）/g, ')')
-        // 清除表格框線常見雜訊字元
-        .replace(/[|¦│┃┌┐└┘├┤┬┴┼─━═║╔╗╚╝╠╣╦╩╬\[\]【】]/g, ' ')
-        // 連續合併中文字之間被 Tesseract 誤插的空白（執行兩次處理連續三字以上）
-        .replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1')
-        .replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1')
-        .replace(/[　\t]+/g, ' ');
+      // 逐行處理，絕不跨換行合併（防止上一行公司名跟下一行黏在一起）
+      const outLines = [];
+      for (const rawLine of raw.split(/\r?\n/)) {
+        let s = rawLine
+          .replace(/：/g, ':')
+          .replace(/，/g, ',')
+          .replace(/（/g, '(')
+          .replace(/）/g, ')')
+          // 移除表格框線雜訊
+          .replace(/[|¦│┃┌┐└┘├┤┬┴┼─━═║╔╗╚╝╠╣╦╩╬\[\]【】]/g, ' ');
+
+        // 僅合併中文字之間的「單一空格」（保留 2 個以上空格作為欄位分界！）
+        for (let k = 0; k < 4; k++) {
+          s = s.replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '$1');
+        }
+        // 修正 OCR 常見千分位與單位拆開問題（例如 "2, 000" -> "2,000"、"P C" -> "PC"）
+        s = s
+          .replace(/(\d),\s+(\d{3})\b/g, '$1,$2')
+          .replace(/\bP\s+C\b/g, 'PC')
+          .replace(/\bP\s+C\s+S\b/g, 'PCS')
+          .trim();
+
+        if (s) outLines.push(s);
+      }
+      return outLines.join('\n');
     }
 
     function parseDeliveryNote(text, avgConfidence = 95) {
       const normalized = cleanOcrText(text);
-      const lines = normalized.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-      const markLowConf = avgConfidence < 88;
+      const lines = normalized.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
+      const markLowConf = avgConfidence < 85;
 
       // --- A. 擷取採購單號 ---
       const poMatch =
@@ -570,116 +682,158 @@
       poNoEl.value = poMatch ? poMatch[1].toUpperCase() : '';
       poNoEl.classList.toggle('low-conf', !poNoEl.value || markLowConf);
 
-      // --- B. 擷取供應商（策略 1：關鍵字；策略 2：單據最上方公司抬頭） ---
+      // --- B. 擷取廠商編號 ---
+      const vendorNoMatch = normalized.match(/(?:廠商編號|供應商編號|廠商代碼|供應商代碼)\s*[:#]?\s*([A-Z0-9\-_]{3,20})/i);
+      vendorNoEl.value = vendorNoMatch ? vendorNoMatch[1].trim() : '';
+
+      // --- C. 擷取供應商／廠商名稱（避開廠商電話／傳真／編號，並於同列「聯絡人／稅率」前截斷） ---
       let vendor = '';
-      const vendorKeywordMatch = normalized.match(/(?:供應商|廠商名稱|出貨廠商|賣方|發貨單位|廠商)\s*[:：]?\s*([^\r\n]{2,32})/);
-      if (vendorKeywordMatch) {
-        vendor = vendorKeywordMatch[1].trim();
-      } else {
-        // 台灣送貨單最常見：廠商名稱直接印在最上方抬頭，沒有「供應商：」標籤
-        // 僅掃描前 8 行，排除標記為「客戶/買方/收貨」的行
-        for (const line of lines.slice(0, 8)) {
-          if (/(?:客戶|買方|收貨|受貨|送貨地址|抬頭)/.test(line)) continue;
-          const compMatch = line.match(/([\u4e00-\u9fffA-Za-z0-9&()]{2,26}(?:股份有限公司|有限公司|企業社|工業社|實業社|商行|行號|科技|實業|製造|工廠))/);
-          if (compMatch) {
-            vendor = compMatch[1].trim();
-            break;
+      const vendorMatch = normalized.match(/(?:廠商名稱|供應商名稱|供應商|出貨廠商|賣方|發貨單位)\s*[:：]?\s*([^\r\n]+)/);
+      if (vendorMatch) {
+        let cand = vendorMatch[1].trim();
+        cand = cand.split(/\s*(?:聯絡人|連絡人|廠商電話|廠商傳真|電話|傳真|統一編號|統編|稅率|幣別|採購日期|日期|地址|TEL|FAX)/i)[0].trim();
+        cand = cand.replace(/[:：\s]+$/, '').trim();
+        vendor = cand;
+      }
+
+      // 備援：僅在「非採購單」（例如供應商開出的銷貨單／送貨單）時，才抓最上方公司抬頭
+      if (!vendor) {
+        const isPurchaseOrderDoc = lines.slice(0, 5).some(l => /^採購單$/.test(l));
+        if (!isPurchaseOrderDoc) {
+          for (const line of lines.slice(0, 8)) {
+            if (/(?:客戶|買方|收貨|受貨|送貨地址|抬頭)/.test(line)) continue;
+            const compMatch = line.match(/([\u4e00-\u9fffA-Za-z0-9&()]{2,26}(?:股份有限公司|有限公司|企業社|工業社|實業社|商行|行號|科技|實業|製造|工廠))/);
+            if (compMatch) {
+              vendor = compMatch[1].trim();
+              break;
+            }
           }
         }
       }
       vendorNameEl.value = vendor;
       vendorNameEl.classList.toggle('low-conf', !vendor || markLowConf);
 
-      // --- C. 擷取品項明細（支援單行多欄含單價金額、純數字料號、無單位或有單位） ---
-      itemTableBody.innerHTML = '';
+      // --- D. 定位明細表格起點（從「序號 / 品號 / 品名 / 數量」表頭下一行開始） ---
+      let bodyStart = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (/(?:品號|料號|品名).*(?:數量|單位)/.test(lines[i]) || /序號.*品/.test(lines[i])) {
+          bodyStart = i + 1;
+          break;
+        }
+      }
+      const bodyLines = lines.slice(bodyStart);
+
+      // --- E. 多行儲存格狀態機解析（支援：第1行料號、第2行序號+品名+千分位數量+單位、第3行續行品名） ---
       const UNIT_PATTERN = '(?:PCS|PC|EA|SET|BOX|CTN|KG|G|L|ML|M|MM|ROLL|PACK|個|支|枝|隻|箱|盒|組|包|袋|瓶|罐|桶|片|條|捲|張|台|套|顆|粒|副|對|打|批|式)';
-      const SKIP_LINE_REGEX = /(?:送貨單|銷貨單|出貨單|進貨單|驗收單|統一編號|統編|電話|傳真|TEL|FAX|地址|頁次|PAGE|合計|總計|小計|營業稅|稅額|未稅|含稅|簽收|經手人|製表|採購單號|訂單編號|客戶名稱|客戶編號|品名.*數量|料號.*品名)/i;
+      const SKIP_LINE_REGEX = /(?:送貨單|銷貨單|出貨單|進貨單|驗收單|^採購單$|統一編號|統編|電話|傳真|TEL|FAX|地址|頁次|PAGE|合計|總計|小計|營業稅|稅額|未稅|含稅|簽收|經手人|製表|採購單號|訂單編號|廠商編號|廠商名稱|聯絡人|客戶名稱|客戶編號|品號.*數量|品名.*數量|料號.*品名)/i;
 
-      let foundCount = 0;
+      // 支援千分位逗號的「數量 + 單位」（例如 2,000 PC、4,000 PC、10 PCS、25 個）
+      const qtyUnitRegex = new RegExp(`(.*?)\\s+((?:\\d{1,3}(?:,\\d{3})+|\\d{1,6})(?:\\.\\d{1,3})?)\\s*(${UNIT_PATTERN})\\b`, 'i');
+      // 單獨一行的料號（例如 K220017、ITEM-20411、或前面帶雜訊序號 1 K220017）
+      const standaloneCodeRegex = /^(?:\(?0?\d{1,2}\)?[\.\、\s]+|[Il]\s+)?([A-Z]{1,6}[-_.]?\d[A-Z0-9\-_.]{2,15}|[0-9]{2,6}[-_.][A-Z0-9]{2,12})$/i;
+      // 同一行開頭的料號 + 品名
+      const leadingCodeRegex = /^([A-Z]{1,6}[-_.]?\d[A-Z0-9\-_.]{2,15}|[0-9]{2,6}[-_.][A-Z0-9]{2,12}|\d{5,15})\s+(.*)$/i;
 
-      for (const line of lines) {
+      const parsedItems = [];
+      let current = null;
+
+      for (const line of bodyLines) {
         if (poNoEl.value && line.toUpperCase().includes(poNoEl.value)) continue;
         if (vendor && line.includes(vendor)) continue;
         if (SKIP_LINE_REGEX.test(line)) continue;
-        if (/^\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2}/.test(line)) continue; // 略過日期開頭行
+        if (/^\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2}$/.test(line)) continue;
 
-        // 移除開頭常見的「項次序號」（例如 "1 ", "01 ", "1. ", "(1) "）
-        const cleanLine = line.replace(/^\(?0?\d{1,2}\)?[\.\、\s]+(?=[A-Z0-9\u4e00-\u9fff])/i, '').trim();
+        // 1) 檢查是否為獨立料號列（例如 K220017 / K220016）
+        const mCodeOnly = line.match(standaloneCodeRegex);
+        if (mCodeOnly) {
+          const code = mCodeOnly[1].toUpperCase();
+          if (!/^(DATE|PAGE|TEL|FAX|QTY|TOTAL|TWD|USD|NTD|NO)$/.test(code)) {
+            if (current && (current.qty !== null || current.itemNo)) {
+              parsedItems.push(current);
+            }
+            current = { itemNo: code, desc: '', qty: null, unit: 'PC', uncertain: markLowConf };
+            continue;
+          }
+        }
 
-        // 策略 1：抓「料號（英數含連字號/點號，或 5~15 碼純數字）」+「數量（優先取單位前的數字，避開後面單價與金額）」
-        const codeMatch = cleanLine.match(/^([A-Z]{1,6}[-_.]?[0-9A-Z]{2,15}|[0-9]{2,6}[-_.][0-9A-Z]{2,12}|[0-9]{5,15})\b\s*(.*)$/i);
+        // 2) 檢查是否包含「數量 + 單位」（支援 2,000 PC / 4,000 PC，自動忽略右邊單價與金額）
+        const mQu = line.match(qtyUnitRegex);
+        if (mQu) {
+          let beforeQty = mQu[1].trim();
+          const qty = parseFloat(mQu[2].replace(/,/g, ''));
+          const unit = mQu[3].toUpperCase();
 
-        let itemNo = '';
-        let desc = '';
-        let qty = null;
-        let isUncertain = markLowConf;
+          // 去除行首的序號（如 "1 "、"2 "、"01. "）
+          beforeQty = beforeQty.replace(/^\(?0?\d{1,2}\)?[\.\、\s]+(?=[A-Z0-9\u4e00-\u9fff])/, '').trim();
 
-        if (codeMatch) {
-          const candidateCode = codeMatch[1].toUpperCase();
-          const rest = codeMatch[2].trim();
-          // 排除電話、郵遞區號、日期數字被誤當料號
-          const looksLikeDateOrPhone = /^(0[2-9]\d{6,8}|202\d[01]\d[0-3]\d)$/.test(candidateCode);
-          if (!looksLikeDateOrPhone && rest.length > 0) {
-            itemNo = candidateCode;
-            // 優先找「數字 + 單位」（這樣就算右邊還有單價、小計金額也不會抓錯！）
-            const qtyWithUnit = rest.match(new RegExp(`(.*?)\\s+(\\d{1,6}(?:\\.\\d{1,3})?)\\s*${UNIT_PATTERN}\\b`, 'i'));
-            if (qtyWithUnit) {
-              desc = qtyWithUnit[1].trim();
-              qty = parseFloat(qtyWithUnit[2]);
-            } else {
-              // 沒有明確單位：找品名後出現的第一個合理數量數字（避開規格裡像 M8x40、DN50）
-              const restTokens = rest.split(/\s+/);
-              const descParts = [];
-              for (const tok of restTokens) {
-                const cleanedNum = tok.replace(/,/g, '');
-                if (qty === null && /^\d{1,6}(?:\.\d{1,3})?$/.test(cleanedNum)) {
-                  const n = parseFloat(cleanedNum);
-                  if (n > 0 && n < 1000000) {
-                    qty = n;
-                    break;
-                  }
-                }
-                descParts.push(tok);
-              }
-              desc = descParts.join(' ').trim();
-              isUncertain = true;
+          // 判斷是否為單行模式（料號跟品名在同一行）
+          let inlineCode = '';
+          let descPart = beforeQty;
+          const mLead = beforeQty.match(leadingCodeRegex);
+          if (mLead) {
+            const candCode = mLead[1].toUpperCase();
+            if (!/^(0[2-9]\d{6,8}|202\d[01]\d[0-3]\d)$/.test(candCode)) {
+              inlineCode = candCode;
+              descPart = mLead[2].trim();
             }
           }
-        }
 
-        // 策略 2：若紙本沒有料號欄（或料號在別處），抓「中文品名 + 數字 + 單位」
-        if (qty === null) {
-          const nameUnitMatch = cleanLine.match(new RegExp(`^([\\u4e00-\\u9fff][\\u4e00-\\u9fffA-Za-z0-9\\-\\/\\.\\(\\)\\s]{1,32}?)\\s+(\\d{1,6}(?:\\.\\d{1,3})?)\\s*${UNIT_PATTERN}\\b`, 'i'));
-          if (nameUnitMatch) {
-            itemNo = '待補料號';
-            desc = nameUnitMatch[1].trim();
-            qty = parseFloat(nameUnitMatch[2]);
-            isUncertain = true;
+          if (current && current.qty === null) {
+            if (inlineCode && !current.itemNo) current.itemNo = inlineCode;
+            current.desc = current.desc ? `${current.desc} ${descPart}` : descPart;
+            current.qty = qty;
+            current.unit = unit;
+          } else {
+            if (current) parsedItems.push(current);
+            current = {
+              itemNo: inlineCode || '待補料號',
+              desc: descPart,
+              qty,
+              unit,
+              uncertain: !inlineCode || markLowConf
+            };
           }
+          continue;
         }
 
-        if (qty !== null && qty > 0) {
-          addRow(itemNo, desc, qty, isUncertain);
-          foundCount++;
+        // 3) 若目前已有進行中的品項，且此行屬於折行續接的品名（如 "商用"、"0鐵電鍍-商用"）
+        if (current !== null) {
+          if (!/^[\d,.\s\/-]+$/.test(line) && line.length <= 42) {
+            const sep = /[\u4e00-\u9fff\-\+]$/.test(current.desc) ? '' : ' ';
+            current.desc = (current.desc + sep + line).trim();
+          }
         }
       }
 
-      // 渲染「逐行點選帶入助手」，方便使用者一眼看清 OCR 到底讀出什麼、一鍵補填
+      if (current && (current.qty !== null || current.itemNo)) {
+        parsedItems.push(current);
+      }
+
+      // 過濾出有效品項；若只抓到料號還沒抓到數量，仍顯示為待人工確認（避免漏項）
+      itemTableBody.innerHTML = '';
+      let foundCount = 0;
+      for (const it of parsedItems) {
+        const validQty = it.qty !== null && it.qty > 0 ? it.qty : 1;
+        const needCheck = it.uncertain || it.qty === null || it.itemNo === '待補料號';
+        addRow(it.itemNo, it.desc, validQty, it.unit || 'PC', needCheck);
+        foundCount++;
+      }
+
       renderLineHelper(lines);
 
       if (foundCount === 0) {
         document.getElementById('debugDetails').open = true;
-        addRow('', '', 1, true);
+        addRow('', '', 1, 'PC', true);
         showAlert(
           'warn',
           `已抓到${poNoEl.value ? '採購單號（' + escapeHtml(poNoEl.value) + '）' : '文字'}，但未自動配對出明細列。<br>` +
-          `已為您自動展開左下角「原始文字與逐行點選工具」，可直接查看 OCR 讀出的排版，或點擊各行按鈕快速帶入供應商／品項。`
+          `請確認已勾選「自動去除表格黑線」與「強制逐行掃描（PSM 6）」再重新辨識，或展開左下角查看原始文字逐行帶入。`
         );
       } else {
-        const missingVendorMsg = vendor ? '' : '（供應商未自動命中，可於左下角點選公司抬頭帶入）';
+        const missingVendorMsg = vendor ? '' : '（供應商未自動命中，可於左下角點選補入）';
         showAlert(
-          avgConfidence < 82 ? 'warn' : 'ok',
-          `✓ 解析完成（信心度 ${avgConfidence}%）：共擷取 ${foundCount} 筆明細${missingVendorMsg}，請核對後勾選送出。`
+          avgConfidence < 80 ? 'warn' : 'ok',
+          `✓ 解析完成（信心度 ${avgConfidence}%）：採購單號 ${escapeHtml(poNoEl.value || '未抓到')}、共擷取 ${foundCount} 筆明細${missingVendorMsg}，請人工核對後送出。`
         );
       }
 
@@ -693,7 +847,7 @@
       }
       lineHelperBox.style.display = 'block';
       lineHelperBox.innerHTML =
-        '<div style="font-weight:600; margin-bottom:6px; color:#0f766e;">逐行 OCR 結果（點擊右側按鈕可直接帶入表單）：</div>' +
+        '<div style="font-weight:600; margin-bottom:6px; color:#0f766e;">逐行 OCR 結果（可直接點選補入）：</div>' +
         lines.map((line, idx) => {
           const safe = escapeHtml(line);
           return `
@@ -710,7 +864,10 @@
     function pickAsVendor(idx) {
       const line = (window._lastParsedLines || [])[idx];
       if (!line) return;
-      vendorNameEl.value = line.replace(/^(?:供應商|廠商名稱|出貨廠商)\s*[:：]?\s*/, '').trim();
+      vendorNameEl.value = line
+        .replace(/^(?:供應商|廠商名稱|出貨廠商)\s*[:：]?\s*/, '')
+        .split(/\s*(?:聯絡人|電話|傳真|稅率)/)[0]
+        .trim();
       vendorNameEl.classList.remove('low-conf');
     }
 
@@ -719,9 +876,9 @@
       if (!line) return;
       const tokens = line.split(/\s+/);
       const firstCode = tokens[0] || '';
-      const numMatch = line.match(/\b(\d+(?:\.\d+)?)\b/g);
-      const guessedQty = numMatch ? parseFloat(numMatch[numMatch.length - 1]) : 1;
-      addRow(firstCode, line, isNaN(guessedQty) ? 1 : guessedQty, true);
+      const numMatch = line.match(/\b(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\b/g);
+      const guessedQty = numMatch ? parseFloat(numMatch[0].replace(/,/g, '')) : 1;
+      addRow(firstCode, line, isNaN(guessedQty) ? 1 : guessedQty, 'PC', true);
     }
 
     function reparseFromRawText() {
@@ -730,14 +887,18 @@
 
     function loadSampleText() {
       const sample = [
-        '台灣工業製造股份有限公司',
-        '銷貨送貨單',
-        '客戶名稱：測試科技股份有限公司    採購單號：PO-10428',
-        '單據日期：2026/12/17             統一編號：12345678',
-        '項次 | 料號 | 品名規格 | 數量 | 單位 | 單價 | 金額',
-        '1 | ITEM-20411 | 工業級不鏽鋼螺栓 M8x40 | 10 | PCS | 15 | 150',
-        '2 | 47100258 | 耐高溫橡膠密封墊圈 DN50 | 25 | 個 | 20 | 500',
-        '3 | 清潔劑補充瓶 1000ml | 12 | 瓶 | 85 | 1020'
+        '帝凱國際實業股份有限公司',
+        '採購單',
+        '採購單號：33126080008   廠商電話：03-3292-956   採購日期：2026/08/17',
+        '廠商編號：120000015     廠商傳真：03-3295-532   幣別：TWD',
+        '廠商名稱：佳益城企業有限公司   聯絡人：         稅率：5%',
+        '序號 | 品號 / 品名 | 數量 | 單位 | 單價 | 金額 | 到貨日 | 請購單號',
+        'K220017',
+        '1 | 手拉車後輪輪軸心7.9*346mm鐵電鍍- | 2,000 | PC | 11.300 | 22,600 | 2026/10/08',
+        '商用',
+        'K220016',
+        '2 | 手拉車前輪架軸心7.9*55mm+0.2- | 4,000 | PC | 3.800 | 15,200 | 2026/08/17',
+        '0鐵電鍍-商用'
       ].join('\n');
       rawTextEl.value = sample;
       document.getElementById('debugDetails').open = true;
@@ -754,11 +915,12 @@
       lineHelperBox.style.display = 'none';
       poNoEl.value = '';
       vendorNameEl.value = '';
+      vendorNoEl.value = '';
       confAlert.style.display = 'none';
       apiLog.style.display = 'none';
       progressWrap.style.display = 'none';
       humanVerified.checked = false;
-      itemTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:22px;">已清空，請重新上傳送貨單</td></tr>';
+      itemTableBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:22px;">已清空，請重新上傳單據</td></tr>';
       updatePostButtonState();
     }
 
@@ -768,16 +930,17 @@
       confAlert.style.display = 'block';
     }
 
-    function addRow(itemNo = '', desc = '', qty = 1, isLowConf = false) {
+    function addRow(itemNo = '', desc = '', qty = 1, unit = 'PC', isLowConf = false) {
       if (itemTableBody.querySelector('td[colspan]')) itemTableBody.innerHTML = '';
       const tr = document.createElement('tr');
       const warnClass = isLowConf ? 'low-conf' : '';
       tr.innerHTML = `
         <td><input type="text" class="item-no ${warnClass}" value="${escapeHtml(itemNo)}" placeholder="輸入料號" /></td>
-        <td><input type="text" class="item-desc" value="${escapeHtml(desc)}" placeholder="品名規格（選填）" /></td>
+        <td><input type="text" class="item-desc" value="${escapeHtml(desc)}" placeholder="品名規格" /></td>
         <td><input type="number" class="item-qty ${warnClass}" value="${qty}" min="0.001" step="any" /></td>
-        <td style="font-size:0.8rem; font-weight:600; color:${isLowConf ? '#b45309' : '#15803d'};">
-          ${isLowConf ? '待人工確認' : '已擷取'}
+        <td><input type="text" class="item-unit" value="${escapeHtml(unit)}" placeholder="PC" /></td>
+        <td style="font-size:0.78rem; font-weight:600; color:${isLowConf ? '#b45309' : '#15803d'};">
+          ${isLowConf ? '待確認' : '已擷取'}
         </td>
         <td><button class="btn btn-danger-sm" type="button" onclick="this.closest('tr').remove(); updatePostButtonState();">✕</button></td>
       `;
@@ -805,8 +968,8 @@
       const po = poNoEl.value.trim();
       if (!po) return alert('請先辨識或輸入採購單號');
       alert(
-        `【實務最推薦串接點】\n` +
-        `既然 OCR 已經正確抓到採購單號「${po}」，正式環境接上 BC API 後，可直接向 BC 查詢該張採購單，自動帶回 100% 正確的「供應商名稱、所有品項料號與應收數量」，完全不必煩惱各家廠商送貨單排版不一的問題！`
+        `【BC 查單串接點】\n` +
+        `將以採購單號「${po}」呼叫 BC AL API，自動回傳系統內 100% 正確的供應商、料號清單與應收數量供點收比對。`
       );
     }
 
@@ -823,10 +986,11 @@
       for (const tr of itemTableBody.querySelectorAll('tr')) {
         const itemNo = tr.querySelector('.item-no')?.value.trim();
         const qty = parseFloat(tr.querySelector('.item-qty')?.value);
+        const unit = tr.querySelector('.item-unit')?.value.trim() || 'PC';
         if (!itemNo || isNaN(qty) || qty <= 0) {
           return alert('請確認每一列料號與實收數量（須大於 0）均填寫正確');
         }
-        lines.push({ itemNo, qtyToReceive: qty });
+        lines.push({ itemNo, qtyToReceive: qty, unitOfMeasureCode: unit });
       }
 
       postBtn.disabled = true;
@@ -835,6 +999,7 @@
       const payload = {
         requestId: generateUuid(),
         documentNo: poNo,
+        vendorNo: vendorNoEl.value.trim() || undefined,
         source: 'WEB_OCR_RECEIVING',
         receiveOnly: true,
         timestamp: new Date().toISOString(),
