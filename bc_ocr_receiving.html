@@ -1,190 +1,1641 @@
-/**
- * 1. 單格前處理：內縮去黑線 -> 3倍放大 -> 灰階對比與二值化 -> 四周補白邊
- */
-function preprocessCellCanvas(srcCanvas, cellRect, options = {}) {
-  const { trim = 4, scale = 3.0, pad = 20, binarize = true } = options;
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BC 紙本收貨單 OCR 掃描系統 (v5 雙 Worker 強化版)</title>
+  <style>
+    :root {
+      --primary: #1a56db;
+      --primary-hover: #1e429f;
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --border: #d1d5db;
+      --text: #111827;
+      --muted: #6b7280;
+      --warn-bg: #fff8db;
+      --warn-border: #f59e0b;
+      --danger-bg: #fef2f2;
+      --danger-text: #991b1b;
+      --success-bg: #ecfdf5;
+      --success-text: #065f46;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+    .alert-danger {
+      display: none;
+      background: var(--danger-bg);
+      border: 1px solid #f87171;
+      color: var(--danger-text);
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 1.05rem;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .control-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.85rem;
+    }
+    .control-group label {
+      font-weight: 600;
+      color: #374151;
+    }
+    select, input[type="text"], input[type="number"] {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.92rem;
+      font-family: inherit;
+    }
+    input.needs-check {
+      background-color: var(--warn-bg) !important;
+      border-color: var(--warn-border) !important;
+    }
+    .sliders-box {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+      font-size: 0.82rem;
+    }
+    @media (max-width: 600px) {
+      .sliders-box { grid-template-columns: 1fr; }
+    }
+    .drop-zone {
+      border: 2px dashed #9ca3af;
+      border-radius: 8px;
+      padding: 18px;
+      text-align: center;
+      background: #f9fafb;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      margin-bottom: 12px;
+    }
+    .drop-zone.dragover {
+      background: #eff6ff;
+      border-color: var(--primary);
+    }
+    .btn {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: #e5e7eb; color: #1f2937; }
+    .btn-secondary:hover:not(:disabled) { background: #d1d5db; }
+    .btn-success { background: #059669; color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #047857; }
+    .btn-danger-sm {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .progress-wrap {
+      margin: 10px 0;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: #e5e7eb;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--primary);
+      transition: width 0.2s;
+    }
+    .status-text {
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .canvas-wrap {
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #111827;
+      max-height: 460px;
+      overflow: auto;
+      text-align: center;
+    }
+    #previewCanvas {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 4px;
+      vertical-align: middle;
+      border-radius: 2px;
+    }
+    .leg-hdr::before { background: #2563eb; }
+    .leg-ok::before { background: #10b981; }
+    .leg-skip::before { background: #9ca3af; }
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 680px) {
+      .form-grid-3 { grid-template-columns: 1fr; }
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin-bottom: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      border: 1px solid #e5e7eb;
+      padding: 6px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #f9fafb;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    td input {
+      width: 100%;
+      padding: 5px 7px;
+      font-size: 0.88rem;
+    }
+    .verify-box {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+    .verify-box label {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #92400e;
+    }
+    .meta-line {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .debug-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .debug-item {
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      padding: 8px;
+      background: #fafafa;
+      font-size: 0.78rem;
+    }
+    .debug-item img {
+      max-width: 100%;
+      max-height: 70px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      display: block;
+      margin: 4px 0;
+    }
+    pre#payloadJsonOutput {
+      background: #111827;
+      color: #e5e7eb;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      margin: 8px 0 0 0;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v5 純瀏覽器雙 Worker 強化版</span></h1>
+        <div style="font-size:0.83rem;color:#6b7280;margin-top:2px;">
+          資料最小化：僅擷取採購單號、廠商資訊、料號、品名規格、數量與單位；略過單價／折扣／稅額／金額／到貨日
+        </div>
+      </div>
+      <div style="font-size:0.82rem;color:#374151;text-align:right;">
+        過帳模式：<strong>僅收貨（Receive Only）</strong><br />
+        強制規則：<strong>人工目視覆核解鎖</strong>
+      </div>
+    </header>
 
-  const sx = Math.max(0, cellRect.x + trim);
-  const sy = Math.max(0, cellRect.y + trim);
-  const sw = Math.max(1, cellRect.w - trim * 2);
-  const sh = Math.max(1, cellRect.h - trim * 2);
+    <div id="fileProtocolWarning" class="alert-danger">
+      偵測到目前以 file:/// 直接開啟本網頁！瀏覽器安全政策會攔截 Web Worker 導致 OCR 無法啟動。請關閉此分頁，改執行專案內的 start_local_server.bat，並透過 http://localhost:8080/bc_ocr_receiving.html 開啟。
+    </div>
 
-  const scaledW = Math.round(sw * scale);
-  const scaledH = Math.round(sh * scale);
+    <div class="grid-2">
+      <!-- 左側：引擎設定、影像上傳與框線定位預覽 -->
+      <section class="card">
+        <h2>
+          <span>1. 掃描影像與引擎設定</span>
+          <span id="engineBadge" class="badge" style="background:#e5e7eb;color:#374151;">尚未載入</span>
+        </h2>
 
-  const out = document.createElement("canvas");
-  out.width = scaledW + pad * 2;
-  out.height = scaledH + pad * 2;
-  const ctx = out.getContext("2d", { willReadFrequently: true });
+        <div class="control-row">
+          <div class="control-group" style="flex:1;min-width:220px;">
+            <label for="engineMode">OCR 載入模式</label>
+            <select id="engineMode">
+              <option value="offline">模式 2：完全離線（./libs/ ＋ ./libs/lang-data/，推薦）</option>
+              <option value="cdn">模式 1：多 CDN 自動切換（unpkg → cdnjs → jsDelivr）</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label>&nbsp;</label>
+            <button id="btnInitEngine" class="btn btn-secondary" type="button">預載雙 Worker 引擎</button>
+          </div>
+        </div>
 
-  // 填滿純白底（形成四周白邊，大幅提升 Tesseract 邊緣字辨識率）
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(0, 0, out.width, out.height);
+        <div class="sliders-box" title="僅套用於裁切後的單一儲存格，絕不破壞原圖格線">
+          <div>
+            <label>單格內縮去黑邊：<strong id="trimVal">4</strong> px</label>
+            <input id="trimInput" type="range" min="0" max="10" step="1" value="4" style="width:100%;" />
+          </div>
+          <div>
+            <label>單格放大倍率：<strong id="scaleVal">3.0</strong>x</label>
+            <input id="scaleInput" type="range" min="2.0" max="4.0" step="0.2" value="3.0" style="width:100%;" />
+          </div>
+          <div>
+            <label>二值化柔化偏移：<strong id="offsetVal">+12</strong></label>
+            <input id="offsetInput" type="range" min="-20" max="40" step="2" value="12" style="width:100%;" />
+          </div>
+        </div>
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(srcCanvas, sx, sy, sw, sh, pad, pad, scaledW, scaledH);
+        <div id="dropZone" class="drop-zone">
+          <div style="font-weight:600;margin-bottom:6px;">拖曳單據圖檔至此，或點選下方按鈕上傳（支援 123test.jpg 等紙本單據）</div>
+          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button id="btnPickFile" class="btn btn-secondary" type="button">選擇圖片檔案</button>
+            <button id="btnCamera" class="btn btn-secondary" type="button">開啟後鏡頭拍照</button>
+          </div>
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+          <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </div>
 
-  // 灰階與 Otsu 自適應二值化（保留細字與 * + - 符號）
-  const imgData = ctx.getImageData(pad, pad, scaledW, scaledH);
-  const d = imgData.data;
-  const hist = new Uint32Array(256);
-  const gray = new Uint8Array(scaledW * scaledH);
+        <div class="control-row">
+          <button id="btnStartOcr" class="btn btn-primary" type="button" disabled>開始掃描辨識並自動填入</button>
+          <button id="btnReset" class="btn btn-secondary" type="button">重設表單</button>
+        </div>
 
-  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-    const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-    gray[p] = g;
-    hist[g]++;
-  }
+        <div class="progress-wrap">
+          <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+          <div id="statusText" class="status-text">請先上傳單據圖檔。</div>
+        </div>
 
-  if (binarize) {
-    // 計算 Otsu 門檻值並略微放寬（+12），避免細筆畫繁中斷裂
-    const total = scaledW * scaledH;
-    let sum = 0;
-    for (let t = 0; t < 256; t++) sum += t * hist[t];
-    let sumB = 0, wB = 0, maxVar = 0, threshold = 160;
+        <div class="canvas-wrap">
+          <canvas id="previewCanvas"></canvas>
+        </div>
+        <div class="legend">
+          <span class="leg-hdr">表頭分欄偵測區</span>
+          <span class="leg-ok">明細擷取欄（料號／品名／數量／單位）</span>
+          <span class="leg-skip">略過欄（單價／折扣／稅額／金額／到貨日）</span>
+        </div>
+      </section>
 
-    for (let t = 0; t < 256; t++) {
-      wB += hist[t];
-      if (wB === 0) continue;
-      const wF = total - wB;
-      if (wF === 0) break;
-      sumB += t * hist[t];
-      const mB = sumB / wB;
-      const mF = (sum - sumB) / wF;
-      const between = wB * wF * (mB - mF) * (mB - mF);
-      if (between > maxVar) {
-        maxVar = between;
-        threshold = t;
+      <!-- 右側：自動填入預設表單與人工覆核過帳 -->
+      <section class="card">
+        <h2>
+          <span>2. 收貨單預設欄位（自動填入與人工覆核）</span>
+          <span style="font-size:0.78rem;color:#92400e;font-weight:normal;">黃底＝信心度低於 75% 或空白，請優先核對</span>
+        </h2>
+
+        <div class="form-grid-3">
+          <div class="control-group">
+            <label for="poNumber">採購單號 (PO No.)</label>
+            <input id="poNumber" type="text" placeholder="例：33126080008" />
+          </div>
+          <div class="control-group">
+            <label for="vendorNo">廠商編號 (Vendor No.)</label>
+            <input id="vendorNo" type="text" placeholder="例：120000015" />
+          </div>
+          <div class="control-group">
+            <label for="vendorName">廠商名稱 (Vendor Name)</label>
+            <input id="vendorName" type="text" placeholder="例：佳益城企業有限公司" />
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:0.92rem;">收貨明細（僅收貨欄位）</strong>
+          <button id="btnAddRow" class="btn btn-secondary" type="button" style="padding:4px 10px;font-size:0.82rem;">＋ 手動新增一列</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:42px;">#</th>
+                <th style="width:130px;">品號／料號</th>
+                <th>品名規格（自動合併折行）</th>
+                <th style="width:105px;">實收數量</th>
+                <th style="width:76px;">單位</th>
+                <th style="width:52px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="receivingLinesBody">
+              <tr>
+                <td colspan="6" style="text-align:center;color:#6b7280;padding:18px;">
+                  尚未掃描單據，辨識完成後將自動填入明細。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="verify-box">
+          <label>
+            <input id="manualVerifyCheckbox" type="checkbox" style="margin-top:3px;width:18px;height:18px;" />
+            <span>我已以目視逐一核對紙本單據與上述所有自動填入欄位（採購單號、廠商資訊、料號、品名規格、實收數量與單位）完全無誤，確認僅執行「收貨」過帳。</span>
+          </label>
+          <div class="meta-line">
+            <span>冪等防呆 Request ID：<code id="requestIdDisplay">-</code></span>
+            <span>固定旗標：<code>receiveOnly: true</code></span>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:10px;align-items:center;">
+            <button id="submitReceiptBtn" class="btn btn-success" type="button" disabled>確認送出 BC 僅收貨過帳（模擬產生 Payload）</button>
+          </div>
+        </div>
+
+        <div id="payloadPreviewBox" class="hidden" style="margin-top:12px;">
+          <strong style="font-size:0.88rem;color:#065f46;">已通過人工覆核，產生最小化收貨 Payload（零金額欄位）：</strong>
+          <pre id="payloadJsonOutput"></pre>
+        </div>
+      </section>
+    </div>
+
+    <!-- 單格前處理除錯預覽面板 -->
+    <section class="card">
+      <h2>
+        <span>3. 單格前處理除錯預覽（檢查去黑邊、補白框與二值化品質）</span>
+        <button id="btnToggleDebug" class="btn btn-secondary" type="button" style="padding:4px 10px;font-size:0.82rem;">展開／收合預覽</button>
+      </h2>
+      <div id="debugPanel" class="hidden">
+        <div style="font-size:0.82rem;color:#6b7280;">
+          若看到細字筆畫斷裂，請調高「二值化柔化偏移」（例：+18～+24）；若字邊緣被切到，請調降「單格內縮去黑邊」（例：2px）；調整後直接重按「開始掃描辨識」即可。
+        </div>
+        <div id="debugCellsContainer" class="debug-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // ============================================================
+      // 全域狀態與常數
+      // ============================================================
+      const CDN_CANDIDATES = [
+        {
+          name: "unpkg",
+          script: "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js",
+          workerPath: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
+          corePath: "https://unpkg.com/tesseract.js-core@5.1.0"
+        },
+        {
+          name: "cdnjs",
+          script: "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js",
+          workerPath: "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js",
+          corePath: "https://unpkg.com/tesseract.js-core@5.1.0"
+        },
+        {
+          name: "jsDelivr",
+          script: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+          workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+          corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0"
+        }
+      ];
+
+      const state = {
+        loadedMode: null,
+        workerEng: null,
+        workerChi: null,
+        originalCanvas: document.createElement("canvas"),
+        hasImage: false,
+        requestId: generateUUID(),
+        debugSnippets: []
+      };
+
+      // DOM 參照
+      const el = {
+        fileWarning: document.getElementById("fileProtocolWarning"),
+        engineMode: document.getElementById("engineMode"),
+        engineBadge: document.getElementById("engineBadge"),
+        btnInitEngine: document.getElementById("btnInitEngine"),
+        trimInput: document.getElementById("trimInput"),
+        trimVal: document.getElementById("trimVal"),
+        scaleInput: document.getElementById("scaleInput"),
+        scaleVal: document.getElementById("scaleVal"),
+        offsetInput: document.getElementById("offsetInput"),
+        offsetVal: document.getElementById("offsetVal"),
+        dropZone: document.getElementById("dropZone"),
+        btnPickFile: document.getElementById("btnPickFile"),
+        btnCamera: document.getElementById("btnCamera"),
+        fileInput: document.getElementById("fileInput"),
+        cameraInput: document.getElementById("cameraInput"),
+        btnStartOcr: document.getElementById("btnStartOcr"),
+        btnReset: document.getElementById("btnReset"),
+        progressFill: document.getElementById("progressFill"),
+        statusText: document.getElementById("statusText"),
+        previewCanvas: document.getElementById("previewCanvas"),
+        poNumber: document.getElementById("poNumber"),
+        vendorNo: document.getElementById("vendorNo"),
+        vendorName: document.getElementById("vendorName"),
+        linesBody: document.getElementById("receivingLinesBody"),
+        btnAddRow: document.getElementById("btnAddRow"),
+        requestIdDisplay: document.getElementById("requestIdDisplay"),
+        manualVerify: document.getElementById("manualVerifyCheckbox"),
+        submitBtn: document.getElementById("submitReceiptBtn"),
+        payloadBox: document.getElementById("payloadPreviewBox"),
+        payloadOutput: document.getElementById("payloadJsonOutput"),
+        btnToggleDebug: document.getElementById("btnToggleDebug"),
+        debugPanel: document.getElementById("debugPanel"),
+        debugContainer: document.getElementById("debugCellsContainer")
+      };
+
+      // ============================================================
+      // 初始化與 UI 綁定
+      // ============================================================
+      if (window.location.protocol === "file:") {
+        el.fileWarning.style.display = "block";
       }
-    }
-    const softThreshold = Math.min(235, threshold + 12);
-    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-      const v = gray[p] < softThreshold ? 0 : 255;
-      d[i] = d[i + 1] = d[i + 2] = v;
-      d[i + 3] = 255;
-    }
-    ctx.putImageData(imgData, pad, pad);
-  }
-  return out;
-}
+      el.requestIdDisplay.textContent = state.requestId;
 
-/**
- * 2. 依欄位型態執行專用參數辨識與字串清洗
- * workerEng: 僅載入 eng（純數字/料號/單位速度更快、零中文誤判）
- * workerChi: 載入 chi_tra+eng（廠商名稱/折行品名）
- */
-async function recognizeField(cellCanvas, fieldType, { workerEng, workerChi }) {
-  const configs = {
-    digits: {
-      worker: workerEng,
-      params: { tessedit_pageseg_mode: "7", tessedit_char_whitelist: "0123456789", load_system_dawg: "0", load_freq_dawg: "0" }
-    },
-    itemNo: {
-      worker: workerEng,
-      params: { tessedit_pageseg_mode: "7", tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", load_system_dawg: "0", load_freq_dawg: "0" }
-    },
-    qty: {
-      worker: workerEng,
-      params: { tessedit_pageseg_mode: "7", tessedit_char_whitelist: "0123456789,.", load_system_dawg: "0", load_freq_dawg: "0" }
-    },
-    uom: {
-      worker: workerEng,
-      params: { tessedit_pageseg_mode: "7", tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", load_system_dawg: "0", load_freq_dawg: "0" }
-    },
-    vendorName: {
-      worker: workerChi,
-      params: { tessedit_pageseg_mode: "7", tessedit_char_whitelist: "", load_system_dawg: "0", load_freq_dawg: "0" }
-    },
-    description: {
-      worker: workerChi,
-      params: { tessedit_pageseg_mode: "6", tessedit_char_whitelist: "", load_system_dawg: "0", load_freq_dawg: "0" }
-    }
-  };
+      el.trimInput.addEventListener("input", () => el.trimVal.textContent = el.trimInput.value);
+      el.scaleInput.addEventListener("input", () => el.scaleVal.textContent = Number(el.scaleInput.value).toFixed(1));
+      el.offsetInput.addEventListener("input", () => {
+        const v = Number(el.offsetInput.value);
+        el.offsetVal.textContent = v >= 0 ? `+${v}` : `${v}`;
+      });
 
-  const cfg = configs[fieldType];
-  await cfg.worker.setParameters(cfg.params);
-  const { data } = await cfg.worker.recognize(cellCanvas);
-  let text = (data.text || "").trim();
+      el.btnPickFile.addEventListener("click", () => el.fileInput.click());
+      el.btnCamera.addEventListener("click", () => el.cameraInput.click());
+      el.fileInput.addEventListener("change", (e) => handleFiles(e.target.files));
+      el.cameraInput.addEventListener("change", (e) => handleFiles(e.target.files));
 
-  // 依欄位規則清洗
-  if (fieldType === "digits") {
-    text = text.replace(/\D/g, "");
-  } else if (fieldType === "itemNo") {
-    // 常見料號修正：第 2 碼之後的英文字母 O/I 轉回數字 0/1（依 K220017 規則）
-    text = text.replace(/\s+/g, "").toUpperCase();
-    text = text.replace(/^([A-Z])([0-9OI]+)$/, (_, p1, p2) =>
-      p1 + p2.replace(/O/g, "0").replace(/I/g, "1")
-    );
-  } else if (fieldType === "qty") {
-    const cleaned = text.replace(/,/g, "").replace(/[^\d.]/g, "");
-    text = cleaned ? String(Number(cleaned)) : "";
-  } else if (fieldType === "uom") {
-    const map = { P0: "PC", PO: "PC", PG: "PC", P5: "PCS" };
-    const upper = text.replace(/[^A-Z]/g, "");
-    text = map[upper] || upper;
-  } else if (fieldType === "vendorName" || fieldType === "description") {
-    // 合併折行並移除中文字之間的多餘空白，保留 * + - / 符號
-    text = text
-      .replace(/\r?\n+/g, " ")
-      .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2")
-      .replace(/\s{2,}/g, " ")
-      .trim();
-  }
+      el.dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        el.dropZone.classList.add("dragover");
+      });
+      el.dropZone.addEventListener("dragleave", () => el.dropZone.classList.remove("dragover"));
+      el.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.dropZone.classList.remove("dragover");
+        handleFiles(e.dataTransfer.files);
+      });
 
-  return { text, confidence: Math.round(data.confidence || 0) };
-}
+      el.btnInitEngine.addEventListener("click", async () => {
+        try {
+          await ensureDualWorkers();
+          setStatus("雙 Worker 引擎就緒（eng 專用＋chi_tra+eng 雙語），可直接開始掃描。", 100);
+        } catch (err) {
+          setStatus("引擎載入失敗：" + err.message, 0);
+        }
+      });
 
-/**
- * 3. 掃描完成後自動填入預設欄位，並依信心度高亮提醒與鎖定覆核
- */
-function fillDefaultFormFields(parsed) {
-  // 填入表頭預設欄位（請對應 bc_ocr_receiving.html 內的實際 input ID）
-  const setInput = (id, fieldObj) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.value = fieldObj.text || "";
-    // 信心度低於 75% 或空白時標示淡黃底，引導收貨員優先目視覆核
-    const needsCheck = !fieldObj.text || fieldObj.confidence < 75;
-    el.style.backgroundColor = needsCheck ? "#FFF8DB" : "";
-    el.title = `OCR 信心度：${fieldObj.confidence}%`;
-  };
+      el.btnStartOcr.addEventListener("click", runFullOcrPipeline);
+      el.btnReset.addEventListener("click", resetForm);
+      el.btnAddRow.addEventListener("click", () => appendEditableRow({ itemNo: { text: "", confidence: 100 }, description: { text: "", confidence: 100 }, quantity: { text: "", confidence: 100 }, uom: { text: "PC", confidence: 100 } }));
+      el.manualVerify.addEventListener("change", syncSubmitButtonState);
+      el.submitBtn.addEventListener("click", handleSubmitPayload);
+      el.btnToggleDebug.addEventListener("click", () => el.debugPanel.classList.toggle("hidden"));
 
-  setInput("poNumber", parsed.poNumber);
-  setInput("vendorNo", parsed.vendorNo);
-  setInput("vendorName", parsed.vendorName);
+      // 當模式切換時釋放舊 Worker
+      el.engineMode.addEventListener("change", async () => {
+        await terminateWorkers();
+        el.engineBadge.textContent = "已切換模式（待載入）";
+      });
 
-  // 動態產生明細列（嚴格僅含料號、品名、數量、單位，絕不渲染單價與金額）
-  const tbody = document.getElementById("receivingLinesBody");
-  tbody.innerHTML = "";
+      // ============================================================
+      // 工具函式
+      // ============================================================
+      function generateUUID() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+        });
+      }
 
-  parsed.lines.forEach((line, idx) => {
-    const tr = document.createElement("tr");
-    const makeCell = (name, obj, inputType = "text") => {
-      const warnStyle = (!obj.text || obj.confidence < 75) ? 'style="background:#FFF8DB;"' : "";
-      return `<td><input type="${inputType}" name="${name}_${idx}" value="${escapeHtml(obj.text)}" title="OCR 信心度：${obj.confidence}%" ${warnStyle} /></td>`;
-    };
+      function setStatus(msg, pct = null) {
+        el.statusText.textContent = msg;
+        if (pct !== null) el.progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      }
 
-    tr.innerHTML = `
-      <td>${idx + 1}</td>
-      ${makeCell("itemNo", line.itemNo)}
-      ${makeCell("description", line.description)}
-      ${makeCell("quantity", line.quantity, "number")}
-      ${makeCell("uom", line.uom)}
-    `;
-    tbody.appendChild(tr);
-  });
+      function escapeHtml(str) {
+        return String(str || "").replace(/[&<>"']/g, (m) =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])
+        );
+      }
 
-  // 每次重新掃描後，強制重設「人工目視覆核」並重新鎖定送出按鈕與換發 UUID
-  const checkEl = document.getElementById("manualVerifyCheckbox");
-  const submitBtn = document.getElementById("submitReceiptBtn");
-  if (checkEl) checkEl.checked = false;
-  if (submitBtn) submitBtn.disabled = true;
-  window.currentRequestId = crypto.randomUUID(); // 冪等性防呆
-}
+      function loadScript(src, timeoutMs = 10000) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          const timer = setTimeout(() => {
+            s.remove();
+            reject(new Error(`載入逾時：${src}`));
+          }, timeoutMs);
+          s.src = src;
+          s.onload = () => { clearTimeout(timer); resolve(); };
+          s.onerror = () => { clearTimeout(timer); s.remove(); reject(new Error(`無法載入：${src}`)); };
+          document.head.appendChild(s);
+        });
+      }
 
-function escapeHtml(str) {
-  return String(str || "").replace(/[&<>"']/g, m =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])
-  );
-}
+      // ============================================================
+      // 1. 引擎載入：模式 2（離線 ./libs/）與模式 1（多 CDN 自動切換）
+      //    建立雙 Worker：workerEng（數字/料號/單位）+ workerChi（中文/品名）
+      // ============================================================
+      async function terminateWorkers() {
+        if (state.workerEng) { try { await state.workerEng.terminate(); } catch (_) {} state.workerEng = null; }
+        if (state.workerChi) { try { await state.workerChi.terminate(); } catch (_) {} state.workerChi = null; }
+        state.loadedMode = null;
+      }
+
+      async function createCompatWorker(langs, opts) {
+        // 相容 Tesseract.js v5 (createWorker(langs, oem, opts)) 與 v4 (createWorker(opts))
+        try {
+          const w = await window.Tesseract.createWorker(langs, 1, opts);
+          return w;
+        } catch (v5Err) {
+          const w = await window.Tesseract.createWorker(opts);
+          await w.loadLanguage(langs);
+          await w.initialize(langs);
+          return w;
+        }
+      }
+
+      async function ensureDualWorkers() {
+        const mode = el.engineMode.value;
+        if (state.loadedMode === mode && state.workerEng && state.workerChi) {
+          return { workerEng: state.workerEng, workerChi: state.workerChi };
+        }
+
+        await terminateWorkers();
+        setStatus("正在載入 Tesseract 核心與雙語模型...", 10);
+
+        let workerOpts = {};
+        if (mode === "offline") {
+          if (!window.Tesseract) {
+            await loadScript("./libs/tesseract.min.js", 8000);
+          }
+          workerOpts = {
+            workerPath: "./libs/worker.min.js",
+            corePath: "./libs/",
+            langPath: "./libs/lang-data",
+            cacheMethod: "none"
+          };
+          el.engineBadge.textContent = "模式 2 離線載入中...";
+        } else {
+          let chosen = null;
+          for (const cdn of CDN_CANDIDATES) {
+            try {
+              setStatus(`嘗試從 ${cdn.name} 載入 Tesseract.js...`, 12);
+              if (!window.Tesseract) await loadScript(cdn.script, 9000);
+              chosen = cdn;
+              break;
+            } catch (_) {
+              continue;
+            }
+          }
+          if (!window.Tesseract || !chosen) {
+            throw new Error("三個 CDN（unpkg / cdnjs / jsDelivr）皆無法連線，請改切換為「模式 2：完全離線」。");
+          }
+          workerOpts = {
+            workerPath: chosen.workerPath,
+            corePath: chosen.corePath
+          };
+          el.engineBadge.textContent = `模式 1 (${chosen.name})`;
+        }
+
+        setStatus("初始化 Worker 1：純英文數字模型 (eng)...", 25);
+        state.workerEng = await createCompatWorker("eng", workerOpts);
+
+        setStatus("初始化 Worker 2：繁中＋英文雙語模型 (chi_tra+eng)...", 45);
+        state.workerChi = await createCompatWorker("chi_tra+eng", workerOpts);
+
+        state.loadedMode = mode;
+        el.engineBadge.textContent = mode === "offline" ? "模式 2 離線雙 Worker 就緒" : "模式 1 CDN 雙 Worker 就緒";
+        el.engineBadge.style.background = "#d1fae5";
+        el.engineBadge.style.color = "#065f46";
+
+        return { workerEng: state.workerEng, workerChi: state.workerChi };
+      }
+
+      // ============================================================
+      // 2. 載入原圖（保留完整原圖與黑線，絕不做破壞性去線）
+      // ============================================================
+      function handleFiles(files) {
+        if (!files || !files.length) return;
+        const file = files[0];
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            state.originalCanvas.width = img.naturalWidth;
+            state.originalCanvas.height = img.naturalHeight;
+            const octx = state.originalCanvas.getContext("2d", { willReadFrequently: true });
+            octx.drawImage(img, 0, 0);
+
+            el.previewCanvas.width = img.naturalWidth;
+            el.previewCanvas.height = img.naturalHeight;
+            el.previewCanvas.getContext("2d").drawImage(img, 0, 0);
+
+            state.hasImage = true;
+            el.btnStartOcr.disabled = false;
+            setStatus(`已載入圖檔：${file.name}（${img.naturalWidth} × ${img.naturalHeight} px），請點選「開始掃描辨識」。`, 0);
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      // ============================================================
+      // 3. 單格前處理：內縮去黑線 -> 放大 -> Otsu 自適應二值化 -> 四周補純白邊
+      // ============================================================
+      function getPreprocessOptions() {
+        return {
+          trim: Number(el.trimInput.value),
+          scale: Number(el.scaleInput.value),
+          offset: Number(el.offsetInput.value),
+          pad: 20
+        };
+      }
+
+      function preprocessCellCanvas(srcCanvas, rect, opts = {}) {
+        const { trim = 4, scale = 3.0, pad = 20, offset = 12, binarize = true } = opts;
+
+        const sx = Math.max(0, Math.round(rect.x + trim));
+        const sy = Math.max(0, Math.round(rect.y + trim));
+        const sw = Math.max(2, Math.round(rect.w - trim * 2));
+        const sh = Math.max(2, Math.round(rect.h - trim * 2));
+
+        const scaledW = Math.max(2, Math.round(sw * scale));
+        const scaledH = Math.max(2, Math.round(sh * scale));
+
+        const out = document.createElement("canvas");
+        out.width = scaledW + pad * 2;
+        out.height = scaledH + pad * 2;
+        const ctx = out.getContext("2d", { willReadFrequently: true });
+
+        // 純白底與四周留白邊
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(srcCanvas, sx, sy, sw, sh, pad, pad, scaledW, scaledH);
+
+        if (!binarize) return out;
+
+        const imgData = ctx.getImageData(pad, pad, scaledW, scaledH);
+        const d = imgData.data;
+        const hist = new Uint32Array(256);
+        const gray = new Uint8Array(scaledW * scaledH);
+
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          gray[p] = g;
+          hist[g]++;
+        }
+
+        // Otsu 自動求取門檻值 + 柔化偏移（保護細筆畫繁中與 * + - 符號）
+        const total = scaledW * scaledH;
+        let sum = 0;
+        for (let t = 0; t < 256; t++) sum += t * hist[t];
+        let sumB = 0, wB = 0, maxVar = 0, threshold = 165;
+        for (let t = 0; t < 256; t++) {
+          wB += hist[t];
+          if (wB === 0) continue;
+          const wF = total - wB;
+          if (wF === 0) break;
+          sumB += t * hist[t];
+          const mB = sumB / wB;
+          const mF = (sum - sumB) / wF;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar) {
+            maxVar = between;
+            threshold = t;
+          }
+        }
+
+        const finalThresh = Math.max(80, Math.min(240, threshold + offset));
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const v = gray[p] < finalThresh ? 0 : 255;
+          d[i] = d[i + 1] = d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, pad, pad);
+        return out;
+      }
+
+      // ============================================================
+      // 4. 依欄位型態切換 Worker、PSM 與字元白名單，並清洗輸出
+      // ============================================================
+      async function recognizeField(cellCanvas, fieldType, workers, debugLabel = "") {
+        const configs = {
+          digits: {
+            worker: workers.workerEng,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "0123456789",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          itemNo: {
+            worker: workers.workerEng,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          qty: {
+            worker: workers.workerEng,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "0123456789,.",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          uom: {
+            worker: workers.workerEng,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          vendorName: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          description: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "6",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          headerCell: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "6",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          }
+        };
+
+        const cfg = configs[fieldType] || configs.headerCell;
+        await cfg.worker.setParameters(cfg.params);
+        const { data } = await cfg.worker.recognize(cellCanvas);
+        let text = (data.text || "").trim();
+
+        if (fieldType === "digits") {
+          text = text.replace(/\D/g, "");
+        } else if (fieldType === "itemNo") {
+          text = text.replace(/\s+/g, "").toUpperCase();
+          // 常見料號修正（例：K220017 數字區段將 O/I/S 轉回 0/1/5）
+          text = text.replace(/^([A-Z])([0-9OIS]+)$/, (_, p1, p2) =>
+            p1 + p2.replace(/O/g, "0").replace(/I/g, "1").replace(/S/g, "5")
+          );
+        } else if (fieldType === "qty") {
+          const cleaned = text.replace(/,/g, "").replace(/[^\d.]/g, "");
+          text = cleaned ? String(Number(cleaned)) : "";
+        } else if (fieldType === "uom") {
+          const map = { P0: "PC", PO: "PC", PG: "PC", PQ: "PC", P5: "PCS", PGS: "PCS" };
+          const upper = text.replace(/[^A-Z]/g, "");
+          text = map[upper] || upper;
+        } else if (fieldType === "vendorName" || fieldType === "description") {
+          // 合併折行並移除中文字間多餘空白，保留 * + - / 等規格符號
+          text = text
+            .replace(/\r?\n+/g, " ")
+            .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2")
+            .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+        }
+
+        const confidence = Math.round(data.confidence || 0);
+        if (debugLabel) {
+          state.debugSnippets.push({
+            label: debugLabel,
+            dataUrl: cellCanvas.toDataURL("image/png"),
+            text,
+            confidence
+          });
+        }
+        return { text, confidence };
+      }
+
+      // ============================================================
+      // 5. 格線偵測與版面定位（不更動原圖像素）
+      // ============================================================
+      function getGrayMatrix(canvas) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const data = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+        const gray = new Uint8Array(w * h);
+        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+          gray[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+        }
+        return { gray, w, h };
+      }
+
+      function clusterIndices(indices, maxGap = 6) {
+        if (!indices.length) return [];
+        const groups = [[indices[0]]];
+        for (let i = 1; i < indices.length; i++) {
+          const prev = groups[groups.length - 1];
+          if (indices[i] - prev[prev.length - 1] <= maxGap) {
+            prev.push(indices[i]);
+          } else {
+            groups.push([indices[i]]);
+          }
+        }
+        return groups.map((g) => Math.round((g[0] + g[g.length - 1]) / 2));
+      }
+
+      function detectTableGrid(gray, w, h) {
+        const darkThreshold = 155;
+        // 偵測實心水平黑線（跨度超過畫面寬度 55%）
+        const hCandidates = [];
+        for (let y = Math.floor(h * 0.12); y < Math.floor(h * 0.96); y++) {
+          let darkCount = 0;
+          let maxRun = 0, run = 0;
+          const rowOff = y * w;
+          for (let x = 0; x < w; x++) {
+            if (gray[rowOff + x] < darkThreshold) {
+              darkCount++;
+              run++;
+              if (run > maxRun) maxRun = run;
+            } else {
+              run = 0;
+            }
+          }
+          if (darkCount > w * 0.55 && maxRun > w * 0.35) {
+            hCandidates.push(y);
+          }
+        }
+
+        const hLines = clusterIndices(hCandidates, 8);
+        if (hLines.length < 3) return null;
+
+        // 找出最大連續表格區段（排除孤立表頭底線）
+        const tableTop = hLines[0];
+        const tableBottom = hLines[hLines.length - 1];
+        const tableHeight = tableBottom - tableTop;
+        if (tableHeight < h * 0.08) return null;
+
+        // 在表格垂直範圍內偵測實心垂直黑線
+        const vCandidates = [];
+        for (let x = 0; x < w; x++) {
+          let darkCount = 0;
+          for (let y = tableTop; y <= tableBottom; y++) {
+            if (gray[y * w + x] < darkThreshold) darkCount++;
+          }
+          if (darkCount > tableHeight * 0.52) {
+            vCandidates.push(x);
+          }
+        }
+
+        const vLines = clusterIndices(vCandidates, 8);
+        if (vLines.length < 4) return null;
+
+        // 過濾掉高度過矮的雜訊列（小於 14px）
+        const cleanHLines = [hLines[0]];
+        for (let i = 1; i < hLines.length; i++) {
+          if (hLines[i] - cleanHLines[cleanHLines.length - 1] >= 14) {
+            cleanHLines.push(hLines[i]);
+          }
+        }
+        if (cleanHLines.length < 3) return null;
+
+        return { hLines: cleanHLines, vLines, tableTop, tableBottom };
+      }
+
+      // 偵測表頭白色分欄溝槽（三欄並排表頭）
+      function detectHeaderColumns(gray, w, headerTop, headerBottom) {
+        const hh = Math.max(10, headerBottom - headerTop);
+        const colDark = new Float32Array(w);
+        for (let x = 0; x < w; x++) {
+          let dark = 0;
+          for (let y = headerTop; y < headerBottom; y++) {
+            if (gray[y * w + x] < 175) dark++;
+          }
+          colDark[x] = dark / hh;
+        }
+
+        // 尋找左右邊界與中間白色分欄溝槽（寬度至少 1.8% 畫面寬度）
+        const minGutter = Math.max(12, Math.round(w * 0.018));
+        let leftEdge = 0, rightEdge = w - 1;
+        while (leftEdge < w * 0.25 && colDark[leftEdge] < 0.015) leftEdge++;
+        while (rightEdge > w * 0.75 && colDark[rightEdge] < 0.015) rightEdge--;
+
+        const gutters = [];
+        let runStart = -1;
+        for (let x = leftEdge + 10; x < rightEdge - 10; x++) {
+          if (colDark[x] < 0.012) {
+            if (runStart === -1) runStart = x;
+          } else if (runStart !== -1) {
+            const len = x - runStart;
+            if (len >= minGutter) {
+              gutters.push({ center: Math.round((runStart + x) / 2), width: len });
+            }
+            runStart = -1;
+          }
+        }
+
+        // 取最寬的 2 條垂直溝槽切成 3 欄；若找不到則預設三等分
+        const splits = gutters
+          .sort((a, b) => b.width - a.width)
+          .slice(0, 2)
+          .map((g) => g.center)
+          .sort((a, b) => a - b);
+
+        const bounds = [Math.max(0, leftEdge - 6), ...splits, Math.min(w, rightEdge + 6)];
+        if (bounds.length < 4) {
+          const step = Math.round((rightEdge - leftEdge) / 3);
+          return [
+            { x: leftEdge, y: headerTop, w: step, h: hh },
+            { x: leftEdge + step, y: headerTop, w: step, h: hh },
+            { x: leftEdge + step * 2, y: headerTop, w: rightEdge - (leftEdge + step * 2), h: hh }
+          ];
+        }
+
+        const cols = [];
+        for (let i = 0; i < bounds.length - 1; i++) {
+          cols.push({
+            x: bounds[i],
+            y: headerTop,
+            w: Math.max(10, bounds[i + 1] - bounds[i]),
+            h: hh
+          });
+        }
+        return cols;
+      }
+
+      // 依水平白色投影將合併儲存格拆成多行（第 1 行為料號，第 2~N 行為品名規格）
+      function splitTextBands(srcCanvas, cellRect, trim = 4) {
+        const sx = Math.max(0, Math.round(cellRect.x + trim));
+        const sy = Math.max(0, Math.round(cellRect.y + trim));
+        const sw = Math.max(2, Math.round(cellRect.w - trim * 2));
+        const sh = Math.max(2, Math.round(cellRect.h - trim * 2));
+
+        const data = srcCanvas.getContext("2d", { willReadFrequently: true }).getImageData(sx, sy, sw, sh).data;
+        const rowDark = new Uint16Array(sh);
+        for (let y = 0; y < sh; y++) {
+          let dark = 0;
+          for (let x = 0; x < sw; x++) {
+            const idx = (y * sw + x) * 4;
+            const g = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+            if (g < 185) dark++;
+          }
+          rowDark[y] = dark;
+        }
+
+        const bands = [];
+        let inBand = false, start = 0;
+        for (let y = 0; y < sh; y++) {
+          if (rowDark[y] >= 2) {
+            if (!inBand) { inBand = true; start = y; }
+          } else if (inBand) {
+            if (y - start >= 5) bands.push({ y0: start, y1: y });
+            inBand = false;
+          }
+        }
+        if (inBand && sh - start >= 5) bands.push({ y0: start, y1: sh });
+
+        // 合併相距小於 3px 的同字筆畫（避免中文字上下結構被誤拆）
+        const merged = [];
+        for (const b of bands) {
+          const last = merged[merged.length - 1];
+          if (last && b.y0 - last.y1 <= 3) {
+            last.y1 = b.y1;
+          } else {
+            merged.push({ ...b });
+          }
+        }
+
+        return merged.map((b) => ({
+          x: sx,
+          y: sy + Math.max(0, b.y0 - 2),
+          w: sw,
+          h: Math.min(sh - Math.max(0, b.y0 - 2), (b.y1 - b.y0) + 4)
+        }));
+      }
+
+      // ============================================================
+      // 6. 解析表頭三欄與擷取 PO No / Vendor No / Vendor Name
+      // ============================================================
+      async function extractHeaderFields(srcCanvas, gray, w, tableTop, workers, prepOpts) {
+        const headerTop = Math.round(srcCanvas.height * 0.04);
+        const headerBottom = Math.max(headerTop + 40, tableTop - 4);
+        const headerCols = detectHeaderColumns(gray, w, headerTop, headerBottom);
+
+        const result = {
+          poNumber: { text: "", confidence: 0 },
+          vendorNo: { text: "", confidence: 0 },
+          vendorName: { text: "", confidence: 0 },
+          rects: headerCols
+        };
+
+        for (let c = 0; c < headerCols.length; c++) {
+          const colRect = headerCols[c];
+          const bands = splitTextBands(srcCanvas, colRect, 2);
+
+          for (let b = 0; b < bands.length; b++) {
+            const bandRect = bands[b];
+            const bandCanvas = preprocessCellCanvas(srcCanvas, bandRect, { ...prepOpts, trim: 0, scale: Math.min(3.0, prepOpts.scale) });
+            const raw = await recognizeField(bandCanvas, "headerCell", workers);
+            const cleanLine = raw.text.replace(/\s+/g, " ").trim();
+            if (!cleanLine) continue;
+
+            // 辨識採購單號（若命中標籤，進一步裁右半值區用純數字 Worker 精準重辨）
+            if (/採購單號|訂購單號|單\s*號|P\.?O\.?/i.test(cleanLine) && !result.poNumber.text) {
+              const directMatch = cleanLine.match(/\d{8,14}/);
+              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.32), y: bandRect.y, w: Math.round(bandRect.w * 0.68), h: bandRect.h };
+              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
+              const refined = await recognizeField(valCanvas, "digits", workers, "表頭-採購單號");
+              result.poNumber = refined.text.length >= 6 ? refined : { text: directMatch ? directMatch[0] : "", confidence: raw.confidence };
+            }
+            // 辨識廠商編號
+            else if (/廠商編號|供應商編號|廠\s*編|Vendor\s*No/i.test(cleanLine) && !result.vendorNo.text) {
+              const directMatch = cleanLine.match(/\d{6,12}/);
+              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.32), y: bandRect.y, w: Math.round(bandRect.w * 0.68), h: bandRect.h };
+              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
+              const refined = await recognizeField(valCanvas, "digits", workers, "表頭-廠商編號");
+              result.vendorNo = refined.text.length >= 5 ? refined : { text: directMatch ? directMatch[0] : "", confidence: raw.confidence };
+            }
+            // 辨識廠商名稱
+            else if (/廠商名稱|供應商名稱|廠\s*商|Vendor\s*Name/i.test(cleanLine) && !result.vendorName.text) {
+              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.28), y: bandRect.y, w: Math.round(bandRect.w * 0.72), h: bandRect.h };
+              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
+              const refined = await recognizeField(valCanvas, "vendorName", workers, "表頭-廠商名稱");
+              let nameText = refined.text.replace(/^[:：.\-\s]+/, "");
+              if (!nameText) {
+                nameText = cleanLine.replace(/^.*?(?:廠商名稱|供應商名稱|廠\s*商)[:：\s]*/i, "");
+              }
+              result.vendorName = { text: nameText, confidence: refined.text ? refined.confidence : raw.confidence };
+            }
+          }
+        }
+
+        return result;
+      }
+
+      // ============================================================
+      // 7. 表格欄位角色判斷（自動標灰略過單價／折扣／稅額／金額／到貨日）
+      // ============================================================
+      async function mapTableColumns(srcCanvas, grid, workers, prepOpts) {
+        const colCount = grid.vLines.length - 1;
+        const headerY0 = grid.hLines[0];
+        const headerY1 = grid.hLines[1];
+        const roles = new Array(colCount).fill("skip");
+        const colWidths = [];
+
+        for (let c = 0; c < colCount; c++) {
+          const rect = {
+            x: grid.vLines[c],
+            y: headerY0,
+            w: grid.vLines[c + 1] - grid.vLines[c],
+            h: headerY1 - headerY0
+          };
+          colWidths.push(rect.w);
+          const cellCanvas = preprocessCellCanvas(srcCanvas, rect, { ...prepOpts, scale: 2.5 });
+          const res = await recognizeField(cellCanvas, "headerCell", workers);
+          const t = res.text.replace(/\s+/g, "");
+
+          // 嚴格排除非收貨欄位
+          if (/單價|金額|小計|稅|折扣|到貨|交期|備註|項次|序號|Price|Amount|Tax|Date/i.test(t)) {
+            roles[c] = "skip";
+          } else if (/品號|品名|料號|規格|Item|Desc/i.test(t)) {
+            roles[c] = "itemDesc";
+          } else if (/數量|交貨數|收貨數|Qty|Quantity/i.test(t)) {
+            roles[c] = "qty";
+          } else if (/單位|Unit|UOM/i.test(t)) {
+            roles[c] = "uom";
+          }
+        }
+
+        // 若表頭模糊未能辨識出關鍵欄，依常見 8 欄採購單幾何比例備援定位（仍嚴格略過金額欄）
+        if (!roles.includes("itemDesc")) {
+          let widestIdx = 0;
+          for (let c = 1; c < colCount; c++) {
+            if (colWidths[c] > colWidths[widestIdx]) widestIdx = c;
+          }
+          roles[widestIdx] = "itemDesc";
+        }
+        const descIdx = roles.indexOf("itemDesc");
+        if (!roles.includes("qty") && descIdx + 1 < colCount) {
+          // 優先檢查品名右側緊鄰兩欄
+          if (roles[descIdx + 1] === "skip" && colCount >= 5) {
+            roles[descIdx + 1] = "qty";
+          }
+        }
+        if (!roles.includes("uom") && descIdx + 2 < colCount) {
+          const qtyIdx = roles.indexOf("qty");
+          const candidate = qtyIdx >= 0 && qtyIdx + 1 < colCount ? qtyIdx + 1 : descIdx + 2;
+          if (roles[candidate] === "skip") roles[candidate] = "uom";
+        }
+
+        return roles;
+      }
+
+      // ============================================================
+      // 8. 無格線純文字送貨單備援解析（利用 BBox 座標分列）
+      // ============================================================
+      async function parseGridlessFallback(srcCanvas, workers) {
+        setStatus("未偵測到完整表格黑框，自動切換為「無格線 BBox 版面備援解析」...", 55);
+        await workers.workerChi.setParameters({
+          tessedit_pageseg_mode: "3",
+          tessedit_char_whitelist: "",
+          load_system_dawg: "0",
+          load_freq_dawg: "0"
+        });
+        const { data } = await workers.workerChi.recognize(srcCanvas);
+        const fullText = data.text || "";
+
+        const pickRegex = (regex) => {
+          const m = fullText.match(regex);
+          return { text: m ? m[1].trim() : "", confidence: m ? 68 : 0 };
+        };
+
+        const parsed = {
+          poNumber: pickRegex(/(?:採購單號|訂購單號|P\.?O\.?\s*No\.?)[:：\s]*([0-9]{7,14})/i),
+          vendorNo: pickRegex(/(?:廠商編號|供應商編號|廠\s*編)[:：\s]*([0-9]{6,12})/i),
+          vendorName: pickRegex(/(?:廠商名稱|供應商名稱|廠\s*商)[:：\s]*([^\n\r]{2,24})/),
+          lines: []
+        };
+
+        // 依 words 的 Y 座標分組還原視覺水平列
+        const words = (data.words || []).filter((w) => (w.text || "").trim());
+        const rows = [];
+        for (const w of words) {
+          const cy = (w.bbox.y0 + w.bbox.y1) / 2;
+          const wh = Math.max(10, w.bbox.y1 - w.bbox.y0);
+          let target = rows.find((r) => Math.abs(r.cy - cy) < Math.max(r.h, wh) * 0.65);
+          if (!target) {
+            target = { cy, h: wh, words: [] };
+            rows.push(target);
+          }
+          target.words.push(w);
+        }
+
+        rows.sort((a, b) => a.cy - b.cy);
+        for (const row of rows) {
+          row.words.sort((a, b) => a.bbox.x0 - b.bbox.x0);
+          const lineStr = row.words.map((w) => w.text).join(" ");
+          // 略過明顯的金額／合計／表頭雜訊列
+          if (/總計|合計|稅額|小計|單價|簽收|採購單號|廠商編號/.test(lineStr)) continue;
+
+          const itemMatch = lineStr.match(/\b([A-Z][A-Z0-9-]{4,14})\b/);
+          const qtyUomMatch = lineStr.match(/\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(PC|PCS|KG|SET|EA|BOX|ROLL|M)\b/i);
+
+          if (itemMatch || qtyUomMatch) {
+            const itemNo = itemMatch ? itemMatch[1] : "";
+            const qty = qtyUomMatch ? String(Number(qtyUomMatch[1].replace(/,/g, ""))) : "";
+            const uom = qtyUomMatch ? qtyUomMatch[2].toUpperCase() : "";
+            // 僅保留料號到數量之間的品名文字，避免誤抓數量右側的單價或金額
+            let desc = lineStr;
+            if (itemNo) desc = desc.slice(desc.indexOf(itemNo) + itemNo.length);
+            if (qtyUomMatch) {
+              const qIdx = desc.indexOf(qtyUomMatch[1]);
+              if (qIdx >= 0) desc = desc.slice(0, qIdx);
+            }
+            desc = desc.replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2").trim();
+
+            parsed.lines.push({
+              itemNo: { text: itemNo, confidence: itemNo ? 68 : 0 },
+              description: { text: desc, confidence: desc ? 65 : 0 },
+              quantity: { text: qty, confidence: qty ? 68 : 0 },
+              uom: { text: uom, confidence: uom ? 68 : 0 }
+            });
+          }
+        }
+
+        return parsed;
+      }
+
+      // ============================================================
+      // 9. 主流程：執行掃描、繪製定位框與自動填入預設欄位
+      // ============================================================
+      async function runFullOcrPipeline() {
+        if (!state.hasImage) return;
+        el.btnStartOcr.disabled = true;
+        state.debugSnippets = [];
+        el.payloadBox.classList.add("hidden");
+
+        try {
+          const workers = await ensureDualWorkers();
+          const prepOpts = getPreprocessOptions();
+          const src = state.originalCanvas;
+
+          // 重繪乾淨原圖至預覽畫布
+          const pctx = el.previewCanvas.getContext("2d");
+          pctx.drawImage(src, 0, 0);
+
+          setStatus("正在偵測表頭分欄溝槽與表格框線（保留原圖不抹線）...", 50);
+          const { gray, w, h } = getGrayMatrix(src);
+          const grid = detectTableGrid(gray, w, h);
+
+          let parsed;
+          if (!grid) {
+            parsed = await parseGridlessFallback(src, workers);
+          } else {
+            // 1. 解析表頭三欄
+            setStatus("辨識表頭欄位（採購單號、廠商編號、廠商名稱）...", 58);
+            const hdr = await extractHeaderFields(src, gray, w, grid.tableTop, workers, prepOpts);
+
+            // 在預覽畫布畫出表頭藍虛線框
+            pctx.save();
+            pctx.strokeStyle = "#2563eb";
+            pctx.lineWidth = 3;
+            pctx.setLineDash([8, 5]);
+            hdr.rects.forEach((r) => pctx.strokeRect(r.x, r.y, r.w, r.h));
+            pctx.restore();
+
+            // 2. 辨識明細表頭並標記要擷取／要略過的欄位
+            setStatus("分析明細欄位角色並自動略過金額／單價／到貨日欄...", 66);
+            const colRoles = await mapTableColumns(src, grid, workers, prepOpts);
+
+            // 3. 逐列逐格裁切前處理並雙 Worker 辨識
+            const lines = [];
+            const rowCount = grid.hLines.length - 1;
+            for (let r = 1; r < rowCount; r++) {
+              const y0 = grid.hLines[r];
+              const y1 = grid.hLines[r + 1];
+              const rh = y1 - y0;
+              if (rh < 18) continue;
+
+              const progress = 68 + Math.round((r / rowCount) * 28);
+              setStatus(`正在辨識第 ${r} 筆明細（分格放大 ${prepOpts.scale.toFixed(1)}x＋雙 Worker）...`, progress);
+
+              const lineObj = {
+                itemNo: { text: "", confidence: 0 },
+                description: { text: "", confidence: 0 },
+                quantity: { text: "", confidence: 0 },
+                uom: { text: "", confidence: 0 }
+              };
+
+              for (let c = 0; c < colRoles.length; c++) {
+                const role = colRoles[c];
+                const cellRect = {
+                  x: grid.vLines[c],
+                  y: y0,
+                  w: grid.vLines[c + 1] - grid.vLines[c],
+                  h: rh
+                };
+
+                if (role === "skip") {
+                  // 略過欄直接標灰，不進行任何 OCR
+                  pctx.fillStyle = "rgba(156, 163, 175, 0.35)";
+                  pctx.fillRect(cellRect.x, cellRect.y, cellRect.w, cellRect.h);
+                  continue;
+                }
+
+                // 擷取欄標示綠框
+                pctx.strokeStyle = "#10b981";
+                pctx.lineWidth = 3;
+                pctx.strokeRect(cellRect.x, cellRect.y, cellRect.w, cellRect.h);
+
+                if (role === "itemDesc") {
+                  // 合併儲存格自動拆行：第 1 行料號 (PSM 7 / eng)，第 2~N 行品名 (PSM 6 / chi_tra+eng)
+                  const bands = splitTextBands(src, cellRect, prepOpts.trim);
+                  if (bands.length >= 2) {
+                    const itemCanvas = preprocessCellCanvas(src, bands[0], { ...prepOpts, trim: 0 });
+                    lineObj.itemNo = await recognizeField(itemCanvas, "itemNo", workers, `明細#${r}-料號`);
+
+                    const descTop = bands[1].y;
+                    const lastBand = bands[bands.length - 1];
+                    const descRect = {
+                      x: bands[1].x,
+                      y: descTop,
+                      w: bands[1].w,
+                      h: (lastBand.y + lastBand.h) - descTop
+                    };
+                    const descCanvas = preprocessCellCanvas(src, descRect, { ...prepOpts, trim: 0 });
+                    lineObj.description = await recognizeField(descCanvas, "description", workers, `明細#${r}-品名規格`);
+                  } else {
+                    const fullCellCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
+                    const rawDesc = await recognizeField(fullCellCanvas, "description", workers, `明細#${r}-品號品名`);
+                    const parts = rawDesc.text.split(/\s+/);
+                    if (parts.length > 1 && /^[A-Z0-9-]{4,}$/i.test(parts[0])) {
+                      lineObj.itemNo = { text: parts[0].toUpperCase(), confidence: rawDesc.confidence };
+                      lineObj.description = { text: parts.slice(1).join(" "), confidence: rawDesc.confidence };
+                    } else {
+                      lineObj.description = rawDesc;
+                    }
+                  }
+                } else if (role === "qty") {
+                  const qtyCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
+                  lineObj.quantity = await recognizeField(qtyCanvas, "qty", workers, `明細#${r}-數量`);
+                } else if (role === "uom") {
+                  const uomCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
+                  lineObj.uom = await recognizeField(uomCanvas, "uom", workers, `明細#${r}-單位`);
+                }
+              }
+
+              // 濾除完全空白列或頁尾合計列
+              const hasContent = lineObj.itemNo.text || lineObj.description.text || lineObj.quantity.text;
+              const isFooter = /合計|總計|簽名|核准|製表/.test(lineObj.description.text);
+              if (hasContent && !isFooter) {
+                lines.push(lineObj);
+              }
+            }
+
+            parsed = {
+              poNumber: hdr.poNumber,
+              vendorNo: hdr.vendorNo,
+              vendorName: hdr.vendorName,
+              lines
+            };
+          }
+
+          // 自動填入預設表單欄位＋渲染除錯預覽
+          fillDefaultFormFields(parsed);
+          renderDebugSnippets();
+          setStatus(`掃描完成！已自動填入表頭與 ${parsed.lines.length} 筆明細，請目視核對（特別留意黃底欄位）後勾選覆核。`, 100);
+        } catch (err) {
+          console.error(err);
+          setStatus("掃描過程發生錯誤：" + err.message, 0);
+        } finally {
+          el.btnStartOcr.disabled = false;
+        }
+      }
+
+      // ============================================================
+      // 10. 自動填入預設欄位、低信心度高亮與強制鎖定人工覆核
+      // ============================================================
+      function applyFieldValue(inputEl, fieldObj) {
+        const val = (fieldObj && fieldObj.text) || "";
+        const conf = (fieldObj && fieldObj.confidence) || 0;
+        inputEl.value = val;
+        inputEl.title = `OCR 信心度：${conf}%`;
+        inputEl.classList.toggle("needs-check", !val || conf < 75);
+      }
+
+      function fillDefaultFormFields(parsed) {
+        applyFieldValue(el.poNumber, parsed.poNumber);
+        applyFieldValue(el.vendorNo, parsed.vendorNo);
+        applyFieldValue(el.vendorName, parsed.vendorName);
+
+        el.linesBody.innerHTML = "";
+        if (!parsed.lines || !parsed.lines.length) {
+          appendEditableRow({
+            itemNo: { text: "", confidence: 0 },
+            description: { text: "", confidence: 0 },
+            quantity: { text: "", confidence: 0 },
+            uom: { text: "PC", confidence: 0 }
+          });
+        } else {
+          parsed.lines.forEach((line) => appendEditableRow(line));
+        }
+
+        // 每次重新掃描後強制重設覆核勾選並換發一次性 UUID
+        state.requestId = generateUUID();
+        el.requestIdDisplay.textContent = state.requestId;
+        el.manualVerify.checked = false;
+        syncSubmitButtonState();
+      }
+
+      function appendEditableRow(line) {
+        // 若目前為空白提示列則先清空
+        if (el.linesBody.children.length === 1 && el.linesBody.children[0].children.length === 1) {
+          el.linesBody.innerHTML = "";
+        }
+        const tr = document.createElement("tr");
+        const warn = (obj) => (!obj || !obj.text || (obj.confidence || 0) < 75) ? "needs-check" : "";
+        const title = (obj) => `OCR 信心度：${(obj && obj.confidence) || 0}%`;
+
+        tr.innerHTML = `
+          <td class="row-idx" style="text-align:center;"></td>
+          <td><input type="text" data-field="itemNo" class="${warn(line.itemNo)}" title="${title(line.itemNo)}" value="${escapeHtml(line.itemNo?.text)}" /></td>
+          <td><input type="text" data-field="description" class="${warn(line.description)}" title="${title(line.description)}" value="${escapeHtml(line.description?.text)}" /></td>
+          <td><input type="number" step="any" min="0" data-field="quantity" class="${warn(line.quantity)}" title="${title(line.quantity)}" value="${escapeHtml(line.quantity?.text)}" /></td>
+          <td><input type="text" data-field="uom" class="${warn(line.uom)}" title="${title(line.uom)}" value="${escapeHtml(line.uom?.text)}" /></td>
+          <td style="text-align:center;"><button type="button" class="btn btn-danger-sm">刪</button></td>
+        `;
+
+        tr.querySelector("button").addEventListener("click", () => {
+          tr.remove();
+          renumberRows();
+        });
+        // 人工手動修正後移除黃底提醒
+        tr.querySelectorAll("input").forEach((inp) => {
+          inp.addEventListener("input", () => inp.classList.remove("needs-check"));
+        });
+
+        el.linesBody.appendChild(tr);
+        renumberRows();
+      }
+
+      function renumberRows() {
+        Array.from(el.linesBody.querySelectorAll("tr")).forEach((tr, idx) => {
+          const idxCell = tr.querySelector(".row-idx");
+          if (idxCell) idxCell.textContent = idx + 1;
+        });
+      }
+
+      // 表頭手動編輯後也取消黃底
+      [el.poNumber, el.vendorNo, el.vendorName].forEach((inp) => {
+        inp.addEventListener("input", () => inp.classList.remove("needs-check"));
+      });
+
+      function syncSubmitButtonState() {
+        el.submitBtn.disabled = !el.manualVerify.checked;
+      }
+
+      function renderDebugSnippets() {
+        el.debugContainer.innerHTML = "";
+        state.debugSnippets.forEach((item) => {
+          const div = document.createElement("div");
+          div.className = "debug-item";
+          div.innerHTML = `
+            <div><strong>${escapeHtml(item.label)}</strong>（信心度 ${item.confidence}%）</div>
+            <img src="${item.dataUrl}" alt="${escapeHtml(item.label)}" />
+            <div>結果：<code>${escapeHtml(item.text || "(空)")}</code></div>
+          `;
+          el.debugContainer.appendChild(div);
+        });
+      }
+
+      // ============================================================
+      // 11. 產生最小化 BC 僅收貨過帳 Payload（嚴格排除金額資訊）
+      // ============================================================
+      function handleSubmitPayload() {
+        if (!el.manualVerify.checked) return;
+
+        const lines = Array.from(el.linesBody.querySelectorAll("tr"))
+          .map((tr) => {
+            const itemNo = tr.querySelector('[data-field="itemNo"]')?.value.trim() || "";
+            const description = tr.querySelector('[data-field="description"]')?.value.trim() || "";
+            const qtyRaw = tr.querySelector('[data-field="quantity"]')?.value.trim() || "";
+            const uom = tr.querySelector('[data-field="uom"]')?.value.trim().toUpperCase() || "";
+            return {
+              itemNo,
+              description,
+              quantityToReceive: qtyRaw ? Number(qtyRaw) : 0,
+              unitOfMeasureCode: uom
+            };
+          })
+          .filter((l) => l.itemNo || l.description || l.quantityToReceive > 0);
+
+        const payload = {
+          requestId: state.requestId,
+          receiveOnly: true,
+          manuallyVerified: true,
+          verifiedAt: new Date().toISOString(),
+          purchaseHeader: {
+            poNumber: el.poNumber.value.trim(),
+            vendorNo: el.vendorNo.value.trim(),
+            vendorName: el.vendorName.value.trim()
+          },
+          purchaseLines: lines
+        };
+
+        el.payloadOutput.textContent = JSON.stringify(payload, null, 2);
+        el.payloadBox.classList.remove("hidden");
+        setStatus("已產生經人工覆核之最小化 BC 收貨 Payload（待正式串接 Entra ID 與 BC AL Extension API）。", 100);
+      }
+
+      function resetForm() {
+        el.poNumber.value = "";
+        el.vendorNo.value = "";
+        el.vendorName.value = "";
+        [el.poNumber, el.vendorNo, el.vendorName].forEach((i) => i.classList.remove("needs-check"));
+        el.linesBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#6b7280;padding:18px;">尚未掃描單據，辨識完成後將自動填入明細。</td></tr>';
+        el.manualVerify.checked = false;
+        el.payloadBox.classList.add("hidden");
+        state.requestId = generateUUID();
+        el.requestIdDisplay.textContent = state.requestId;
+        syncSubmitButtonState();
+      }
+    })();
+  </script>
+</body>
+</html>
