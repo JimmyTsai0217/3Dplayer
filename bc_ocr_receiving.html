@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BC 紙本收貨單 OCR 掃描系統 (v5 雙 Worker 強化版)</title>
+  <!-- 資安：限制腳本/連線來源，避免單據影像被外送到未授權主機 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <title>BC 紙本收貨單 OCR 掃描系統 (v6.1 逐行集成＋手機照片強化版)</title>
   <style>
     :root {
       --primary: #1a56db;
@@ -323,7 +326,7 @@
   <div class="container">
     <header>
       <div>
-        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v5 純瀏覽器雙 Worker 強化版</span></h1>
+        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v6.1 逐行集成＋手機照片強化版</span></h1>
         <div style="font-size:0.83rem;color:#6b7280;margin-top:2px;">
           資料最小化：僅擷取採購單號、廠商資訊、料號、品名規格、數量與單位；略過單價／折扣／稅額／金額／到貨日
         </div>
@@ -723,8 +726,9 @@
         setStatus("初始化 Worker 1：純英文數字模型 (eng)...", 25);
         state.workerEng = await createCompatWorker("eng", workerOpts);
 
-        setStatus("初始化 Worker 2：繁中＋英文雙語模型 (chi_tra+eng)...", 45);
-        state.workerChi = await createCompatWorker("chi_tra+eng", workerOpts);
+        setStatus("初始化 Worker 2：繁中模型 (chi_tra，內含數字與英數規格字元)...", 45);
+        // 實測：chi_tra+eng 會把「0鐵電鍍-商用」等數字開頭行誤判成英文亂碼，故品名改用純 chi_tra
+        state.workerChi = await createCompatWorker("chi_tra", workerOpts);
 
         state.loadedMode = mode;
         el.engineBadge.textContent = mode === "offline" ? "模式 2 離線雙 Worker 就緒" : "模式 1 CDN 雙 Worker 就緒";
@@ -775,7 +779,7 @@
       }
 
       function preprocessCellCanvas(srcCanvas, rect, opts = {}) {
-        const { trim = 4, scale = 3.0, pad = 20, offset = 12, binarize = true } = opts;
+        const { trim = 4, scale = 3.0, pad = 20, offset = 12, binarize = true, fixedThreshold = null } = opts;
 
         const sx = Math.max(0, Math.round(rect.x + trim));
         const sy = Math.max(0, Math.round(rect.y + trim));
@@ -830,7 +834,7 @@
           }
         }
 
-        const finalThresh = Math.max(80, Math.min(240, threshold + offset));
+        const finalThresh = fixedThreshold || Math.max(80, Math.min(240, threshold + offset));
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
           const v = gray[p] < finalThresh ? 0 : 255;
           d[i] = d[i + 1] = d[i + 2] = v;
@@ -899,6 +903,25 @@
               load_freq_dawg: "0"
             }
           },
+          descLine: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "",
+              preserve_interword_spaces: "0",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          headerLine: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
           headerCell: {
             worker: workers.workerChi,
             params: {
@@ -914,6 +937,7 @@
         await cfg.worker.setParameters(cfg.params);
         const { data } = await cfg.worker.recognize(cellCanvas);
         let text = (data.text || "").trim();
+        const rawText = text;
 
         if (fieldType === "digits") {
           text = text.replace(/\D/g, "");
@@ -924,13 +948,12 @@
             p1 + p2.replace(/O/g, "0").replace(/I/g, "1").replace(/S/g, "5")
           );
         } else if (fieldType === "qty") {
-          const cleaned = text.replace(/,/g, "").replace(/[^\d.]/g, "");
-          text = cleaned ? String(Number(cleaned)) : "";
+          text = normalizeQty(text).value;
         } else if (fieldType === "uom") {
           const map = { P0: "PC", PO: "PC", PG: "PC", PQ: "PC", P5: "PCS", PGS: "PCS" };
           const upper = text.replace(/[^A-Z]/g, "");
           text = map[upper] || upper;
-        } else if (fieldType === "vendorName" || fieldType === "description") {
+        } else if (fieldType === "vendorName" || fieldType === "description" || fieldType === "descLine") {
           // 合併折行並移除中文字間多餘空白，保留 * + - / 等規格符號
           text = text
             .replace(/\r?\n+/g, " ")
@@ -938,9 +961,14 @@
             .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2")
             .replace(/\s{2,}/g, " ")
             .trim();
+          text = tidySpecSpaces(text);
         }
 
-        const confidence = Math.round(data.confidence || 0);
+        let confidence = Math.round(data.confidence || 0);
+        // 數量格式有歧義（例：2.000 可能是 2,000 誤讀）→ 強制降信心度要求人工確認
+        if (fieldType === "qty" && normalizeQty(rawText).ambiguous) confidence = Math.min(confidence, 50);
+        // 料號格式不符（英文字首＋4 碼以上數字）→ 降信心度
+        if (fieldType === "itemNo" && text && !/^[A-Z]{1,4}-?\d{4,}[A-Z0-9-]*$/.test(text)) confidence = Math.min(confidence, 60);
         if (debugLabel) {
           state.debugSnippets.push({
             label: debugLabel,
@@ -949,7 +977,305 @@
             confidence
           });
         }
-        return { text, confidence };
+        // 逐字序列（去空白）＋字界位置，供逐字投票
+        const symSeq = [];
+        const wordStarts = new Set();
+        (data.words || []).forEach((wd) => {
+          wordStarts.add(symSeq.length);
+          (wd.symbols || []).forEach((sy) => {
+            const t = (sy.text || "").trim();
+            if (t) symSeq.push({ t, c: sy.confidence || 0 });
+          });
+        });
+        return { text, confidence, rawText, words: data.words || [], symSeq, wordStarts };
+      }
+
+      // 短欄位（料號/數量/單位）重試：主設定結果空白或格式不符時，改用其他前處理版本再辨識
+      const FIELD_VALIDATORS = {
+        itemNo: (t) => /^[A-Z]{1,4}-?\d{4,}[A-Z0-9-]*$/.test(t),
+        qty: (t) => /^\d+(\.\d+)?$/.test(t) && Number(t) > 0,
+        uom: (t) => /^(PC|PCS|EA|SET|KG|G|M|CM|MM|BOX|CTN|ROLL|PK|PR|L)$/.test(t)
+      };
+      async function recognizeShortField(srcCanvas, rect, fieldType, workers, prepOpts, debugLabel, firstTrim) {
+        const tries = [
+          { ...prepOpts, trim: firstTrim },
+          { ...prepOpts, trim: firstTrim, binarize: false, scale: 3.0 },
+          { ...prepOpts, trim: firstTrim, fixedThreshold: 190, scale: 2.5 },
+          { ...prepOpts, trim: firstTrim, fixedThreshold: 140, scale: 3.5 }
+        ];
+        const ok = FIELD_VALIDATORS[fieldType] || ((t) => !!t);
+        let best = { text: "", confidence: 0 };
+        for (let i = 0; i < tries.length; i++) {
+          const cvs = preprocessCellCanvas(srcCanvas, rect, tries[i]);
+          const r = await recognizeField(cvs, fieldType, workers, i === 0 ? debugLabel : "");
+          if (r.text && ok(r.text)) {
+            if (i > 0) {
+              r.confidence = Math.min(r.confidence, 74);   // 靠重試才取得 → 仍標黃請人工確認
+              state.debugSnippets.push({ label: `${debugLabel}（第 ${i + 1} 版前處理重試成功）`, dataUrl: cvs.toDataURL("image/png"), text: r.text, confidence: r.confidence });
+            }
+            return r;
+          }
+          if (r.confidence > best.confidence) best = { ...r, confidence: Math.min(r.confidence, 50) };
+        }
+        return best;
+      }
+
+      // 跨行詞庫校正：品名折行時，詞可能被切在兩行之間（例：「硬|度70」）→ 只檢查行首/行尾的存疑字
+      function joinDescParts(parts) {
+        const texts = parts.map((x) => x.text);
+        const notes = [];
+        const tryFix = (pi, atEnd) => {
+          const p = parts[pi];
+          const d = (p.doubtful || []).find((x) => x.i === (atEnd ? p.len - 1 : 0));
+          if (!d) return;
+          for (const cand of d.cands) {
+            const own = atEnd ? texts[pi].slice(0, -1) + cand : cand + texts[pi].slice(1);
+            const left = atEnd ? own : (texts[pi - 1] || "");
+            const right = atEnd ? (texts[pi + 1] || "") : own;
+            const pos = atEnd ? own.length - 1 : left.length;          // 候選字在「左＋右」字串中的位置
+            const joined = left + right;
+            const hit = SPEC_GLOSSARY.find((g) => {
+              for (let s0 = Math.max(0, pos - g.length + 1); s0 <= pos; s0++) {
+                if (joined.slice(s0, s0 + g.length) === g && s0 < left.length && s0 + g.length > left.length) return true;
+              }
+              return false;
+            });
+            if (hit) {
+              if (own !== texts[pi]) notes.push(`跨行詞庫：${hit}`);
+              texts[pi] = own;
+              return;
+            }
+          }
+        };
+        for (let i = 0; i < parts.length; i++) {
+          if (i < parts.length - 1) tryFix(i, true);
+          if (i > 0) tryFix(i, false);
+        }
+        const text = tidySpecSpaces(texts.join(""));
+        const suspects = findGlossaryNearMiss(text);
+        return { text, notes, suspects };
+      }
+
+      // 近似詞庫偵測：若某段文字與詞庫詞「只差 1 個中文字」，很可能是所有版本一致認錯的字 → 只提示、不自動改
+      function findGlossaryNearMiss(text) {
+        const out = [];
+        for (const g of SPEC_GLOSSARY) {
+          if (g.length < 2) continue;
+          for (let i = 0; i + g.length <= text.length; i++) {
+            const win = text.slice(i, i + g.length);
+            if (win === g || SPEC_GLOSSARY.includes(win)) continue;
+            let diff = 0, pos = -1;
+            for (let j = 0; j < g.length; j++) if (win[j] !== g[j]) { diff++; pos = j; }
+            if (diff === 1 && /[\u3400-\u9fff]/.test(win[pos]) && /[\u3400-\u9fff]/.test(g[pos])) out.push(`「${win}」疑為「${g}」`);
+          }
+        }
+        return [...new Set(out)];
+      }
+
+      // 雜訊行判定：信心度 < 45、不含中文、且 ≤ 3 字（例：陰影或斜格線殘影被讀成 "ma"）
+      function isNoiseLine(r) {
+        const t = (r.text || "").replace(/\s/g, "");
+        return r.confidence < 45 && !/[\u3400-\u9fff]/.test(t) && t.length <= 3;
+      }
+
+      // 數量正規化：去千分位；偵測「1.000 / 2.000」這類可能把逗號讀成點的歧義
+      function normalizeQty(raw) {
+        const t = String(raw || "").replace(/\s/g, "").replace(/[^\d.,]/g, "");
+        if (!t) return { value: "", ambiguous: false };
+        let ambiguous = false;
+        let body = t;
+        if (/^\d{1,3}(\.\d{3})+$/.test(t)) ambiguous = true;          // 2.000 → 不確定是 2 還是 2000
+        if (/,\d{1,2}$|,\d{4,}|^,|,,/.test(t)) ambiguous = true;          // 千分位位置不合理
+        body = body.replace(/,/g, "");
+        if ((body.match(/\./g) || []).length > 1) { ambiguous = true; body = body.replace(/\./g, ""); }
+        const n = Number(body);
+        return { value: Number.isFinite(n) ? String(n) : "", ambiguous };
+      }
+
+      // 規格字串去多餘空白：中文與中文/符號間的空白一律移除，保留英數字之間的空白（例：M6 x 20）
+      function tidySpecSpaces(t) {
+        return String(t || "")
+          .replace(/\s*([*+\-\/=~#%])\s*/g, "$1")
+          .replace(/([\u3400-\u9fff\uff00-\uffef])\s+(?=\S)/g, "$1")
+          .replace(/(\S)\s+(?=[\u3400-\u9fff\uff00-\uffef])/g, "$1")
+          .trim();
+      }
+
+      // 單行多版本集成辨識：同一行以不同放大倍率/二值化各辨識一次，依「相同結果信心度加總」投票
+      // 各版本結果不一致時自動降信心度（黃底），逼使收貨員目視確認易混淆字（例：鐵/鑽/獲）
+      // 品名常用詞庫：只在「OCR 候選字中確實出現過」的存疑字上做校正，不會無中生有；可依公司料件自行增補
+      const SPEC_GLOSSARY = [
+        "鐵電鍍", "電鍍", "鍍鋅", "鍍鉻", "鍍鎳", "白鐵", "不鏽鋼", "不銹鋼", "碳鋼", "鋁合金", "黃銅",
+        "商用", "軸心", "輪軸", "前輪", "後輪", "手拉車", "螺絲", "螺帽", "墊片", "彈簧", "培林", "軸承",
+        "硬度", "高彈性", "橡膠", "矽膠", "氟膠", "O型環", "O形環", "油封", "圓盤"
+      ];
+      // 規格命名慣例修正（窄範圍、可自行增補）：O-ring 的「O」常被讀成數字 0
+      const SPEC_REPLACE = [
+        [/(^|[^0-9A-Za-z.])0(?=[型形]環)/g, "$1O"]
+      ];
+      const LINE_VARIANTS = [
+        // 實測 123test.jpg：門檻 190（筆畫較粗）對「鐵」等密集筆畫字較穩；保留灰階版本作對照
+        { scale: 2.0, fixedThreshold: 190 },
+        { scale: 3.0, fixedThreshold: 190 },
+        { scale: 3.0, fixedThreshold: 170 },
+        { scale: 2.0, binarize: false },
+        { scale: 3.0, binarize: false }
+      ];
+      async function recognizeLineEnsemble(srcCanvas, rect, workers, debugLabel) {
+        const runs = [];
+        for (const v of LINE_VARIANTS) {
+          const cvs = preprocessCellCanvas(srcCanvas, rect, { trim: 0, pad: 20, offset: 0, binarize: true, ...v });
+          const r = await recognizeField(cvs, "descLine", workers);
+          if (r.symSeq.length) runs.push({ ...r, canvas: cvs });
+        }
+        if (!runs.length) return { text: "", confidence: 0 };
+
+        // ① 以「字數」分群，取信心度加總最高的字數群（字數不同的版本多半是漏字/多字，直接淘汰）
+        const byLen = new Map();
+        runs.forEach((r) => {
+          const g = byLen.get(r.symSeq.length) || { score: 0, list: [] };
+          g.score += r.confidence; g.list.push(r);
+          byLen.set(r.symSeq.length, g);
+        });
+        const group = [...byLen.values()].sort((x, y) => y.score - x.score)[0].list;
+        const best = group.slice().sort((x, y) => y.confidence - x.confidence)[0];
+
+        // ② 同位置逐字投票（以逐字信心度加權），並記錄每個位置的勝出比例
+        const L = best.symSeq.length;
+        const chars = [];
+        const doubtful = [];
+        for (let i = 0; i < L; i++) {
+          const tally = new Map();
+          let total = 0;
+          group.forEach((r) => {
+            const sy = r.symSeq[i];
+            tally.set(sy.t, (tally.get(sy.t) || 0) + sy.c);
+            total += sy.c;
+          });
+          const ranked = [...tally.entries()].sort((x, y) => y[1] - x[1]);
+          const [ch, sc] = ranked[0];
+          chars.push(ch);
+          if (tally.size > 1 && sc / Math.max(1, total) < 0.75) doubtful.push({ i, cands: ranked.map((x) => x[0]) });
+        }
+
+        // ②-b 詞庫校正：存疑字若有其他候選字能與前後文組成詞庫詞，改用該候選字（仍維持黃底）
+        const fixes = [];
+        doubtful.forEach((d) => {
+          for (const cand of d.cands) {
+            const trial = chars.slice();
+            trial[d.i] = cand;
+            const joined = trial.join("");
+            const hit = SPEC_GLOSSARY.find((g) => {
+              const idx = g.indexOf(cand);
+              if (idx < 0) return false;
+              return joined.slice(d.i - idx, d.i - idx + g.length) === g;
+            });
+            if (hit) {
+              if (cand !== chars[d.i]) fixes.push(`${chars[d.i]}→${cand}（詞庫：${hit}）`);
+              chars[d.i] = cand;
+              break;
+            }
+          }
+        });
+
+        // ③ 還原字界：只有英數字之間保留空白（例：M6 x 20），中文與符號緊密相連
+        let text = "";
+        chars.forEach((ch, i) => {
+          if (i > 0 && best.wordStarts.has(i) && /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(ch)) text += " ";
+          text += ch;
+        });
+        text = tidySpecSpaces(text);
+        SPEC_REPLACE.forEach(([re, to]) => {
+          const t2 = text.replace(re, to);
+          if (t2 !== text) { fixes.push(`命名慣例：${text}→${t2}`); text = t2; }
+        });
+
+        // ④ 信心度：版本未過半數同字數、或有存疑字 → 降為黃底
+        let confidence = Math.round(group.reduce((a, r) => a + r.confidence, 0) / group.length);
+        if (group.length * 2 <= LINE_VARIANTS.length) confidence = Math.min(confidence, 60);
+        if (doubtful.length) confidence = Math.min(confidence, 70);
+
+        if (debugLabel) {
+          state.debugSnippets.push({
+            label: `${debugLabel}（${group.length}/${LINE_VARIANTS.length} 版本同字數${doubtful.length ? "；存疑字：" + doubtful.map((d) => `第${d.i + 1}字 ${d.cands.join("/")}`).join("、") : "；逐字一致"}${fixes.length ? "；詞庫校正：" + fixes.join("、") : ""}）`,
+            dataUrl: best.canvas.toDataURL("image/png"),
+            text,
+            confidence
+          });
+        }
+        return { text, confidence, doubtful, fixes, len: L };
+      }
+
+      // ============================================================
+      // 4.5 全頁正規化：①對比拉伸（處理偏暗/低對比/泛黃紙）②投影法估算歪斜角並旋轉校正（手機拍攝常見 0.3~3°）
+      //     只做線性色階與整張旋轉，不刪除任何像素內容（遵守「不可破壞性去線」）
+      // ============================================================
+      function normalizePage(srcCanvas) {
+        const w = srcCanvas.width, h = srcCanvas.height;
+        const sctx = srcCanvas.getContext("2d", { willReadFrequently: true });
+        const img = sctx.getImageData(0, 0, w, h);
+        const d = img.data;
+        const hist = new Uint32Array(256);
+        const g = new Uint8Array(w * h);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          g[p] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+          hist[g[p]]++;
+        }
+        // 黑點取第 0.5 百分位、紙白取第 60 百分位（單據多為白底，60% 以上像素是紙）
+        const pct = (q) => { let acc = 0; const target = w * h * q; for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= target) return t; } return 255; };
+        const lo = pct(0.005), hi = Math.max(lo + 30, pct(0.60));
+        const lut = new Uint8Array(256);
+        for (let t = 0; t < 256; t++) lut[t] = Math.max(0, Math.min(255, Math.round(((t - lo) * 255) / (hi - lo))));
+        const stretched = document.createElement("canvas");
+        stretched.width = w; stretched.height = h;
+        const st = stretched.getContext("2d", { willReadFrequently: true });
+        const out = st.createImageData(w, h);
+        for (let p = 0, i = 0; p < g.length; p++, i += 4) {
+          const v = lut[g[p]];
+          out.data[i] = out.data[i + 1] = out.data[i + 2] = v;
+          out.data[i + 3] = 255;
+        }
+        st.putImageData(out, 0, 0);
+
+        // 歪斜估算：縮小到寬 ≤700px，深色像素在各角度下的水平投影「平方和」最大者即為正確角度
+        const k = Math.min(1, 700 / w);
+        const pts = [];
+        const step = Math.max(1, Math.round(1 / k));
+        for (let y = 0; y < h; y += step) {
+          for (let x = 0; x < w; x += step) {
+            if (lut[g[y * w + x]] < 128) pts.push(x * k, y * k);
+          }
+        }
+        const scoreAt = (deg) => {
+          const t = Math.tan((deg * Math.PI) / 180);
+          const bins = new Float32Array(Math.ceil(h * k + w * k * 0.1) + 4);
+          const off = Math.ceil(w * k * 0.05) + 2;
+          for (let i = 0; i < pts.length; i += 2) {
+            const yy = Math.round(pts[i + 1] - pts[i] * t) + off;
+            if (yy >= 0 && yy < bins.length) bins[yy]++;
+          }
+          let sc = 0; for (let i = 0; i < bins.length; i++) sc += bins[i] * bins[i];
+          return sc;
+        };
+        let bestDeg = 0, bestSc = -1;
+        for (let a = -4; a <= 4.0001; a += 0.25) { const sc = scoreAt(a); if (sc > bestSc) { bestSc = sc; bestDeg = a; } }
+        const coarse = bestDeg;
+        for (let a = coarse - 0.25; a <= coarse + 0.25; a += 0.05) { const sc = scoreAt(a); if (sc > bestSc) { bestSc = sc; bestDeg = a; } }
+
+        if (Math.abs(bestDeg) < 0.1) return { canvas: stretched, angle: 0 };
+        const rad = (bestDeg * Math.PI) / 180;
+        const nw = Math.ceil(Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad)));
+        const nh = Math.ceil(Math.abs(h * Math.cos(rad)) + Math.abs(w * Math.sin(rad)));
+        const rot = document.createElement("canvas");
+        rot.width = nw; rot.height = nh;
+        const rc = rot.getContext("2d", { willReadFrequently: true });
+        rc.fillStyle = "#FFFFFF";
+        rc.fillRect(0, 0, nw, nh);
+        rc.imageSmoothingQuality = "high";
+        rc.translate(nw / 2, nh / 2);
+        rc.rotate(-rad);   // 反向旋轉抵銷歪斜
+        rc.drawImage(stretched, -w / 2, -h / 2);
+        return { canvas: rot, angle: bestDeg };
       }
 
       // ============================================================
@@ -982,14 +1308,27 @@
 
       function detectTableGrid(gray, w, h) {
         const darkThreshold = 155;
-        // 偵測實心水平黑線（跨度超過畫面寬度 55%）
+        // v6.1：手機拍照的格線會因透視/紙張彎曲而微斜，同一條線分散在相鄰數列像素上
+        //       → 先做「僅供偵測用」的形態膨脹（垂直 ±k 找橫線、水平 ±k 找直線），原圖完全不動
+        const k = Math.max(2, Math.round(Math.max(w, h) * 0.002));
+        const dark = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) dark[i] = gray[i] < darkThreshold ? 1 : 0;
+        const vDil = new Uint8Array(w * h);   // 垂直膨脹：用於橫線
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            let v = 0;
+            for (let d = -k; d <= k && !v; d++) { const yy = y + d; if (yy >= 0 && yy < h && dark[yy * w + x]) v = 1; }
+            vDil[y * w + x] = v;
+          }
+        }
+        // 偵測實心水平黑線（跨度超過畫面寬度 55%，且最長連續段 > 35%，排除文字列）
         const hCandidates = [];
         for (let y = Math.floor(h * 0.12); y < Math.floor(h * 0.96); y++) {
           let darkCount = 0;
           let maxRun = 0, run = 0;
           const rowOff = y * w;
           for (let x = 0; x < w; x++) {
-            if (gray[rowOff + x] < darkThreshold) {
+            if (vDil[rowOff + x]) {
               darkCount++;
               run++;
               if (run > maxRun) maxRun = run;
@@ -1002,7 +1341,7 @@
           }
         }
 
-        const hLines = clusterIndices(hCandidates, 8);
+        const hLines = clusterIndices(hCandidates, 8 + k);
         if (hLines.length < 3) return null;
 
         // 找出最大連續表格區段（排除孤立表頭底線）
@@ -1016,14 +1355,17 @@
         for (let x = 0; x < w; x++) {
           let darkCount = 0;
           for (let y = tableTop; y <= tableBottom; y++) {
-            if (gray[y * w + x] < darkThreshold) darkCount++;
+            // 水平膨脹 ±k：容忍直線微斜
+            let v = 0;
+            for (let d = -k; d <= k && !v; d++) { const xx = x + d; if (xx >= 0 && xx < w && dark[y * w + xx]) v = 1; }
+            darkCount += v;
           }
           if (darkCount > tableHeight * 0.52) {
             vCandidates.push(x);
           }
         }
 
-        const vLines = clusterIndices(vCandidates, 8);
+        const vLines = clusterIndices(vCandidates, 8 + k);
         if (vLines.length < 4) return null;
 
         // 過濾掉高度過矮的雜訊列（小於 14px）
@@ -1100,7 +1442,7 @@
       }
 
       // 依水平白色投影將合併儲存格拆成多行（第 1 行為料號，第 2~N 行為品名規格）
-      function splitTextBands(srcCanvas, cellRect, trim = 4) {
+      function splitTextBands(srcCanvas, cellRect, trim = 4, adaptive = false) {
         const sx = Math.max(0, Math.round(cellRect.x + trim));
         const sy = Math.max(0, Math.round(cellRect.y + trim));
         const sw = Math.max(2, Math.round(cellRect.w - trim * 2));
@@ -1130,14 +1472,35 @@
         }
         if (inBand && sh - start >= 5) bands.push({ y0: start, y1: sh });
 
-        // 合併相距小於 3px 的同字筆畫（避免中文字上下結構被誤拆）
+        // 合併相距 ≤3px 的碎片（避免中文字上下結構被誤拆）；
+        // v6.1（僅品名格 adaptive 模式）：兩段都是「完整行高」時不合併，並把黏住的兩行從近乎空白的像素列切開
+        const hs = bands.map((b) => b.y1 - b.y0);
+        const maxH = hs.length ? Math.max(...hs) : 0;
+        const realHs = hs.filter((x) => x >= maxH * 0.35).sort((a, b) => a - b);
+        const lineH = realHs.length ? realHs[0] : 0;
         const merged = [];
         for (const b of bands) {
           const last = merged[merged.length - 1];
-          if (last && b.y0 - last.y1 <= 3) {
+          const bothFull = adaptive && (b.y1 - b.y0) >= lineH * 0.6 && (last ? last.y1 - last.y0 : 0) >= lineH * 0.6;
+          if (last && b.y0 - last.y1 <= 3 && !bothFull) {
             last.y1 = b.y1;
           } else {
             merged.push({ ...b });
+          }
+        }
+        if (adaptive && lineH > 0) {
+          for (let i = 0; i < merged.length; i++) {
+            const b = merged[i];
+            const bh = b.y1 - b.y0;
+            if (bh <= lineH * 1.7) continue;
+            let cut = -1, minDark = Infinity;
+            for (let y = b.y0 + Math.round(bh * 0.3); y < b.y0 + Math.round(bh * 0.7); y++) {
+              if (rowDark[y] < minDark) { minDark = rowDark[y]; cut = y; }
+            }
+            // 只在「接近空白」的列切（深色像素 ≤ 寬度 1.5%），避免把同一行字從中間剖開
+            if (cut > 0 && minDark <= Math.max(3, sw * 0.015)) {
+              merged.splice(i, 1, { y0: b.y0, y1: cut }, { y0: cut + 1, y1: b.y1 });
+            }
           }
         }
 
@@ -1147,6 +1510,19 @@
           w: sw,
           h: Math.min(sh - Math.max(0, b.y0 - 2), (b.y1 - b.y0) + 4)
         }));
+      }
+
+      // 依 OCR words 座標找出「冒號之後」的值區（換算回原圖座標）；找不到時退回 v4 的固定 32% 切法
+      function locateValueRect(words, bandRect, prepOpts, hasColon) {
+        const fallback = { x: bandRect.x + Math.round(bandRect.w * 0.32), y: bandRect.y, w: Math.round(bandRect.w * 0.68), h: bandRect.h };
+        if (!hasColon || !words || !words.length) return fallback;
+        const first = words.find((wd) => /\d/.test(wd.text || ""));
+        if (!first || !first.bbox) return fallback;
+        const sc = first._scale || prepOpts.scale;
+        const pad = first._pad || 20;
+        const x0 = bandRect.x + Math.max(0, (first.bbox.x0 - pad) / sc - 4);
+        // 若數字字首前面黏著冒號，往右略縮避免冒號被當成 1 或 :
+        return { x: Math.round(x0), y: bandRect.y, w: Math.max(10, Math.round(bandRect.x + bandRect.w - x0)), h: bandRect.h };
       }
 
       // ============================================================
@@ -1170,38 +1546,61 @@
 
           for (let b = 0; b < bands.length; b++) {
             const bandRect = bands[b];
-            const bandCanvas = preprocessCellCanvas(srcCanvas, bandRect, { ...prepOpts, trim: 0, scale: Math.min(3.0, prepOpts.scale) });
-            const raw = await recognizeField(bandCanvas, "headerCell", workers);
+            const bandScale = Math.min(3.0, prepOpts.scale);
+            const bandCanvas = preprocessCellCanvas(srcCanvas, bandRect, { ...prepOpts, trim: 0, scale: bandScale });
+            const raw = await recognizeField(bandCanvas, "headerLine", workers);
+            raw.words.forEach((wd) => { wd._scale = bandScale; wd._pad = 20; });
             const cleanLine = raw.text.replace(/\s+/g, " ").trim();
             if (!cleanLine) continue;
 
-            // 辨識採購單號（若命中標籤，進一步裁右半值區用純數字 Worker 精準重辨）
-            if (/採購單號|訂購單號|單\s*號|P\.?O\.?/i.test(cleanLine) && !result.poNumber.text) {
-              const directMatch = cleanLine.match(/\d{8,14}/);
-              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.32), y: bandRect.y, w: Math.round(bandRect.w * 0.68), h: bandRect.h };
-              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
-              const refined = await recognizeField(valCanvas, "digits", workers, "表頭-採購單號");
-              result.poNumber = refined.text.length >= 6 ? refined : { text: directMatch ? directMatch[0] : "", confidence: raw.confidence };
+            // v6：先去除空白再比對標籤（v4 因「廠商 編號」含空白而誤判成廠商名稱）
+            const norm = cleanLine.replace(/\s+/g, "");
+            const colonIdx = norm.search(/[:：]/);
+            const label = colonIdx >= 0 ? norm.slice(0, colonIdx) : norm.slice(0, 6);
+            const valueText = colonIdx >= 0 ? norm.slice(colonIdx + 1) : "";
+            if (/電話|傳真|聯絡|日期|幣|稅|地址/.test(label)) continue;
+
+            let field = null;
+            if (/(採購|訂購)單?號|PO\.?No/i.test(label)) field = "poNumber";
+            else if (/(廠商|供應商)?編號|廠編|VendorNo/i.test(label)) field = "vendorNo";
+            else if (/(廠商|供應商)?名稱|VendorName/i.test(label)) field = "vendorName";
+            if (!field || result[field].text) continue;
+
+            if (field === "vendorName") {
+              // 廠商名稱直接取同一行冒號後文字（chi_tra 整行辨識已足夠準確）
+              let nameText = valueText.replace(/^[:：.\-]+/, "");
+              let nameConf = nameText.length >= 2 ? raw.confidence : 0;
+              // v6.1：廠商名稱也走多版本逐字投票（手機照片常把 濱/膠 讀成 渾/廖）
+              const ens = await recognizeLineEnsemble(srcCanvas, bandRect, workers, "");
+              const ensVal = (ens.text || "").replace(/\s+/g, "").split(/[:：]/).slice(1).join("").replace(/^[.\-]+/, "");
+              // 實測：整行辨識與集成投票各有對錯 → 以整行結果為主；兩者不一致時強制黃底並列出另一候選
+              let nameNote = "";
+              if (ensVal.length >= 2 && nameText.length < 2) { nameText = ensVal; nameConf = Math.min(70, ens.confidence); }
+              else if (ensVal.length >= 2 && ensVal !== nameText) { nameConf = Math.min(nameConf, 65); nameNote = `另一辨識候選：${ensVal}`; }
+              // 廠商名稱為生僻字密集欄位（實測照片：濱→瀆/渾、膠→廖，且多版本可能「一致認錯」）
+              // → 一律黃底（上限 74），正式版應以廠商編號向 BC 主檔取回名稱比對
+              result.vendorName = { text: nameText, confidence: Math.min(74, nameConf), note: nameNote || "廠商名稱僅供比對，請以 BC 廠商主檔為準" };
+              state.debugSnippets.push({ label: "表頭-廠商名稱", dataUrl: bandCanvas.toDataURL("image/png"), text: nameText, confidence: result.vendorName.confidence });
+              continue;
             }
-            // 辨識廠商編號
-            else if (/廠商編號|供應商編號|廠\s*編|Vendor\s*No/i.test(cleanLine) && !result.vendorNo.text) {
-              const directMatch = cleanLine.match(/\d{6,12}/);
-              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.32), y: bandRect.y, w: Math.round(bandRect.w * 0.68), h: bandRect.h };
-              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
-              const refined = await recognizeField(valCanvas, "digits", workers, "表頭-廠商編號");
-              result.vendorNo = refined.text.length >= 5 ? refined : { text: directMatch ? directMatch[0] : "", confidence: raw.confidence };
+
+            // 數字欄：①同行冒號後數字 ②用 words 座標裁出值區、以 eng 純數字白名單重辨 → 兩者一致才給高信心度
+            const lineDigits = (valueText.match(/\d+/g) || []).join("");
+            const valRect = locateValueRect(raw.words, bandRect, prepOpts, colonIdx >= 0);
+            const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
+            const refined = await recognizeField(valCanvas, "digits", workers, field === "poNumber" ? "表頭-採購單號" : "表頭-廠商編號");
+            const minLen = field === "poNumber" ? 6 : 5;
+            let pick;
+            if (refined.text && refined.text === lineDigits) {
+              pick = { text: refined.text, confidence: Math.max(90, raw.confidence) };
+            } else if (refined.text.length >= minLen && lineDigits.length >= minLen) {
+              // 兩種辨識不一致：取較長者，但強制黃底
+              pick = { text: refined.text.length >= lineDigits.length ? refined.text : lineDigits, confidence: 50 };
+            } else {
+              const t = refined.text.length >= minLen ? refined.text : lineDigits;
+              pick = { text: t, confidence: t.length >= minLen ? 65 : 0 };
             }
-            // 辨識廠商名稱
-            else if (/廠商名稱|供應商名稱|廠\s*商|Vendor\s*Name/i.test(cleanLine) && !result.vendorName.text) {
-              const valRect = { x: bandRect.x + Math.round(bandRect.w * 0.28), y: bandRect.y, w: Math.round(bandRect.w * 0.72), h: bandRect.h };
-              const valCanvas = preprocessCellCanvas(srcCanvas, valRect, { ...prepOpts, trim: 0 });
-              const refined = await recognizeField(valCanvas, "vendorName", workers, "表頭-廠商名稱");
-              let nameText = refined.text.replace(/^[:：.\-\s]+/, "");
-              if (!nameText) {
-                nameText = cleanLine.replace(/^.*?(?:廠商名稱|供應商名稱|廠\s*商)[:：\s]*/i, "");
-              }
-              result.vendorName = { text: nameText, confidence: refined.text ? refined.confidence : raw.confidence };
-            }
+            result[field] = pick;
           }
         }
 
@@ -1272,13 +1671,14 @@
       async function parseGridlessFallback(srcCanvas, workers) {
         setStatus("未偵測到完整表格黑框，自動切換為「無格線 BBox 版面備援解析」...", 55);
         await workers.workerChi.setParameters({
-          tessedit_pageseg_mode: "3",
+          tessedit_pageseg_mode: "11",   // v6：稀疏文字模式；實測 PSM 3 會整塊漏掉中間的數量/單位/單價欄
           tessedit_char_whitelist: "",
           load_system_dawg: "0",
           load_freq_dawg: "0"
         });
         const { data } = await workers.workerChi.recognize(srcCanvas);
-        const fullText = data.text || "";
+        // v6：先移除中文字之間的空白再比對（Tesseract 常輸出「廠商 編號」）
+        const fullText = (data.text || "").replace(/([\u3400-\u9fff])[ \t]+(?=[\u3400-\u9fff:：])/g, "$1");
 
         const pickRegex = (regex) => {
           const m = fullText.match(regex);
@@ -1288,9 +1688,18 @@
         const parsed = {
           poNumber: pickRegex(/(?:採購單號|訂購單號|P\.?O\.?\s*No\.?)[:：\s]*([0-9]{7,14})/i),
           vendorNo: pickRegex(/(?:廠商編號|供應商編號|廠\s*編)[:：\s]*([0-9]{6,12})/i),
-          vendorName: pickRegex(/(?:廠商名稱|供應商名稱|廠\s*商)[:：\s]*([^\n\r]{2,24})/),
+          // 只認「名稱」標籤，避免誤抓「廠商電話／廠商傳真」；遇到兩個以上空白（下一欄）即截斷
+          vendorName: pickRegex(/(?:廠商名稱|供應商名稱|Vendor\s*Name)[:：\s]*([^\n\r]{2,40}?)(?:\s{2,}|[\n\r]|$)/i),
           lines: []
         };
+        // 廠商名稱常黏到右側欄位文字（例：「…有限公司 聯絡人: 稅率: 5%」）→ 依公司後綴或下一個標籤截斷
+        if (parsed.vendorName.text) {
+          let vn = parsed.vendorName.text.replace(/\s+/g, "");
+          const suffix = vn.match(/^(.+?(?:股份有限公司|有限公司|企業社|工業社|實業社|商行|工廠|公司))/);
+          if (suffix) vn = suffix[1];
+          vn = vn.split(/聯絡|電話|傳真|稅率|幣別|日期|地址|統編|[:：]/)[0];
+          parsed.vendorName.text = vn;
+        }
 
         // 依 words 的 Y 座標分組還原視覺水平列
         const words = (data.words || []).filter((w) => (w.text || "").trim());
@@ -1307,28 +1716,160 @@
         }
 
         rows.sort((a, b) => a.cy - b.cy);
-        for (const row of rows) {
+        rows.forEach((row) => {
           row.words.sort((a, b) => a.bbox.x0 - b.bbox.x0);
-          const lineStr = row.words.map((w) => w.text).join(" ");
-          // 略過明顯的金額／合計／表頭雜訊列
-          if (/總計|合計|稅額|小計|單價|簽收|採購單號|廠商編號/.test(lineStr)) continue;
+          row.str = row.words.map((w) => w.text).join(" ");
+          row.flat = row.str.replace(/\s+/g, "");
+        });
 
-          const itemMatch = lineStr.match(/\b([A-Z][A-Z0-9-]{4,14})\b/);
-          const qtyUomMatch = lineStr.match(/\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(PC|PCS|KG|SET|EA|BOX|ROLL|M)\b/i);
+        // v6 ① 找明細表頭列：同一列含 2 個以上欄名關鍵字
+        const ROLE_RULES = [
+          { role: "itemDesc", re: /品號|品名|料號|規格|Item|Desc/i },
+          { role: "qty", re: /數量|交貨數|收貨數|Qty|Quantity/i },
+          { role: "uom", re: /單位|Unit|UOM/i },
+          { role: "skip", re: /序號|項次|單價|金額|小計|稅|折扣|到貨|交期|備註|請購|Price|Amount|Date/i }
+        ];
+        const headerIdx = rows.findIndex((r) => ROLE_RULES.filter((x) => x.re.test(r.flat)).length >= 3);
 
-          if (itemMatch || qtyUomMatch) {
+        if (headerIdx >= 0) {
+          // ② 表頭字常被拆成單字（數 / 量），先把間距小的相鄰字併成欄名，再以欄名中心當欄錨點
+          const hdrWords = rows[headerIdx].words;
+          const rowH = Math.max(10, ...hdrWords.map((wd) => wd.bbox.y1 - wd.bbox.y0));
+          const tokens = [];
+          hdrWords.forEach((wd) => {
+            const last = tokens[tokens.length - 1];
+            if (last && wd.bbox.x0 - last.x1 < rowH * 0.9) { last.text += wd.text; last.x1 = wd.bbox.x1; }
+            else tokens.push({ text: wd.text, x0: wd.bbox.x0, x1: wd.bbox.x1 });
+          });
+          const anchors = [];
+          tokens.forEach((tk) => {
+            const rule = ROLE_RULES.find((x) => x.re.test(tk.text));
+            anchors.push({ role: rule ? rule.role : "skip", x0: tk.x0, x1: tk.x1, cx: (tk.x0 + tk.x1) / 2, label: tk.text });
+          });
+          anchors.sort((p, q) => p.cx - q.cx);
+          // 欄名模糊無法辨識時，依「品名 → 數量 → 單位」的常見相鄰順序補位（僅補「未明確認定為略過欄」的未知欄）
+          const fillNext = (afterRole, role) => {
+            if (anchors.some((an) => an.role === role)) return;
+            const i = anchors.findIndex((an) => an.role === afterRole);
+            const nx = anchors[i + 1];
+            if (i >= 0 && nx && nx.role === "skip" && !ROLE_RULES.find((x) => x.role === "skip").re.test(nx.label)) nx.role = role;
+          };
+          fillNext("itemDesc", "qty");
+          fillNext("qty", "uom");
+          const bounds = anchors.map((an, i) => {
+            const prev = anchors[i - 1], next = anchors[i + 1];
+            let left = prev ? (prev.cx + an.cx) / 2 : -Infinity;
+            let right = next ? (an.cx + next.cx) / 2 : Infinity;
+            // 品名欄靠左且寬：左界＝前一欄名右緣，右界＝下一欄名左緣再往左半個欄名寬
+            if (an.role === "itemDesc") {
+              if (prev) left = prev.x1 + 2;
+              if (next) right = next.x0 - (next.x1 - next.x0) * 0.5;
+            }
+            return { ...an, left, right };
+          });
+          // 讓相鄰欄界一致（品名欄調整後同步修正鄰欄）
+          for (let i = 1; i < bounds.length; i++) {
+            if (bounds[i].role === "itemDesc") bounds[i - 1].right = bounds[i].left;
+            if (bounds[i - 1].role === "itemDesc") bounds[i].left = bounds[i - 1].right;
+          }
+          const colOf = (wd) => {
+            const cx = (wd.bbox.x0 + wd.bbox.x1) / 2;
+            return bounds.find((bd) => cx >= bd.left && cx < bd.right) || null;
+          };
+          const unionRect = (ws) => {
+            if (!ws.length) return null;
+            const x0 = Math.min(...ws.map((wd) => wd.bbox.x0)), y0 = Math.min(...ws.map((wd) => wd.bbox.y0));
+            const x1 = Math.max(...ws.map((wd) => wd.bbox.x1)), y1 = Math.max(...ws.map((wd) => wd.bbox.y1));
+            return { x: Math.max(0, x0 - 4), y: Math.max(0, y0 - 4), w: x1 - x0 + 8, h: y1 - y0 + 8 };
+          };
+
+          // 品名行裁切框：水平取「品名欄整欄寬」、垂直取該列 word 的中位數高度（全頁 bbox 個別字常偏移）
+          const descCol = bounds.find((bd) => bd.role === "itemDesc");
+          const median = (arr) => { const a = arr.slice().sort((p, q) => p - q); return a[Math.floor(a.length / 2)]; };
+          const descLineRect = (ws) => {
+            const y0 = median(ws.map((wd) => wd.bbox.y0)), y1 = median(ws.map((wd) => wd.bbox.y1));
+            const xl = Math.max(0, Math.min(Number.isFinite(descCol.left) ? descCol.left : 0, ...ws.map((wd) => wd.bbox.x0 - 4)));
+            const xr = Math.min(srcCanvas.width, Math.max(...ws.map((wd) => wd.bbox.x1 + 6)), Number.isFinite(descCol.right) ? descCol.right : srcCanvas.width);
+            return { x: Math.round(xl), y: Math.max(0, Math.round(y0 - 5)), w: Math.round(xr - xl), h: Math.round(y1 - y0 + 10) };
+          };
+
+          // ③ 逐列分配 word 到欄位；品名欄以料號開頭 = 新的一筆，其餘列併入上一筆（折行品名）
+          const blocks = [];
+          let cur = null;
+          for (let i = headerIdx + 1; i < rows.length; i++) {
+            const row = rows[i];
+            if (/總計|合計|稅額|小計|簽收|核准|製表|備註/.test(row.flat)) break;
+            const cells = { itemDesc: [], qty: [], uom: [] };
+            row.words.forEach((wd) => {
+              const col = colOf(wd);
+              if (col && cells[col.role]) cells[col.role].push(wd);   // 單價/金額/到貨日等 skip 欄直接丟棄，不留存
+            });
+            const descWords = cells.itemDesc.filter((wd) => !/^[|｜]$/.test(wd.text));
+            const first = descWords[0];
+            if (first && /^[A-Z]{1,4}-?\d{4,}[A-Z0-9-]*$/.test(first.text.replace(/\s/g, ""))) {
+              if (cur) blocks.push(cur);
+              cur = { itemWord: first, descRows: [], qtyWords: [], uomWords: [] };
+              if (descWords.length > 1) cur.descRows.push(descWords.slice(1));
+            } else if (cur && descWords.length) {
+              cur.descRows.push(descWords);
+            }
+            if (!cur) continue;
+            cur.qtyWords.push(...cells.qty);
+            cur.uomWords.push(...cells.uom);
+          }
+          if (cur) blocks.push(cur);
+
+          // ④ 版面只用來「定位」；內容改對每個區塊放大裁切後重辨（全頁 PSM 3 解析度不足，字常錯）
+          const prepOpts = getPreprocessOptions();
+          for (let n = 0; n < blocks.length; n++) {
+            const bk = blocks[n];
+            setStatus(`無格線模式：重新辨識第 ${n + 1} 筆明細...`, 70 + Math.round((n / blocks.length) * 25));
+            const itemRect = unionRect([bk.itemWord]);
+            const itemNo = await recognizeShortField(srcCanvas, itemRect, "itemNo", workers, prepOpts, `無格線#${n + 1}-料號`, 0);
+            const parts = [];
+            for (let k = 0; k < bk.descRows.length; k++) {
+              parts.push(await recognizeLineEnsemble(srcCanvas, descLineRect(bk.descRows[k]), workers, `無格線#${n + 1}-品名第${k + 1}行`));
+            }
+            const desc = joinDescParts(parts).text;
+            // 數量/單位：全頁辨識常整欄漏掉，改用「欄界 × 該筆垂直範圍」直接裁切（欄內只有單一值，適合 PSM 7）
+            const allWs = [bk.itemWord, ...bk.descRows.flat()];
+            const blockTop = Math.min(...allWs.map((wd) => wd.bbox.y0)) - 4;
+            const blockBot = Math.max(...bk.descRows.map((r) => median(r.map((wd) => wd.bbox.y1))), bk.itemWord.bbox.y1) + 6;
+            const colRect = (role) => {
+              const c = bounds.find((bd) => bd.role === role);
+              if (!c) return null;
+              const l = Number.isFinite(c.left) ? c.left : c.x0 - 30, r = Number.isFinite(c.right) ? c.right : c.x1 + 30;
+              return { x: Math.max(0, Math.round(l)), y: Math.max(0, Math.round(blockTop)), w: Math.round(r - l), h: Math.round(blockBot - blockTop) };
+            };
+            const qtyRect = colRect("qty") || unionRect(bk.qtyWords);
+            const uomRect = colRect("uom") || unionRect(bk.uomWords);
+            const qty = qtyRect ? await recognizeShortField(srcCanvas, qtyRect, "qty", workers, prepOpts, `無格線#${n + 1}-數量`, 0) : { text: "", confidence: 0 };
+            const uom = uomRect ? await recognizeShortField(srcCanvas, uomRect, "uom", workers, prepOpts, `無格線#${n + 1}-單位`, 0) : { text: "", confidence: 0 };
+            const notes = parts.flatMap((x) => (x.doubtful || []).map((d) => d.cands.join("/")));
+            // 無格線模式一律上限 74 → 全部黃底，強制人工逐欄核對
+            const cap = (o) => ({ ...o, confidence: Math.min(74, o.confidence || 0) });
+            parsed.lines.push({
+              itemNo: cap(itemNo.text ? itemNo : { text: bk.itemWord.text, confidence: 50 }),
+              description: { text: desc, confidence: Math.min(74, desc ? Math.min(...parts.map((x) => x.confidence)) : 0), note: notes.length ? `存疑字候選：${notes.join("、")}` : "" },
+              quantity: cap(qty),
+              uom: cap(uom)
+            });
+          }
+        } else {
+          // 找不到明細表頭：退回 v4 單列規則（料號＋數量單位同一列）
+          for (const row of rows) {
+            const lineStr = row.str;
+            if (/總計|合計|稅額|小計|單價|簽收|採購單號|廠商編號|廠商名稱|電話|傳真/.test(row.flat)) continue;
+            const itemMatch = lineStr.match(/\b([A-Z][A-Z0-9-]{4,14})\b/);
+            const qtyUomMatch = lineStr.match(/\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*(PC|PCS|KG|SET|EA|BOX|ROLL|M)\b/i);
+            if (!itemMatch && !qtyUomMatch) continue;
             const itemNo = itemMatch ? itemMatch[1] : "";
-            const qty = qtyUomMatch ? String(Number(qtyUomMatch[1].replace(/,/g, ""))) : "";
+            const qty = qtyUomMatch ? normalizeQty(qtyUomMatch[1]).value : "";
             const uom = qtyUomMatch ? qtyUomMatch[2].toUpperCase() : "";
-            // 僅保留料號到數量之間的品名文字，避免誤抓數量右側的單價或金額
             let desc = lineStr;
             if (itemNo) desc = desc.slice(desc.indexOf(itemNo) + itemNo.length);
-            if (qtyUomMatch) {
-              const qIdx = desc.indexOf(qtyUomMatch[1]);
-              if (qIdx >= 0) desc = desc.slice(0, qIdx);
-            }
-            desc = desc.replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2").trim();
-
+            if (qtyUomMatch) { const qIdx = desc.indexOf(qtyUomMatch[1]); if (qIdx >= 0) desc = desc.slice(0, qIdx); }
+            desc = tidySpecSpaces(desc);
             parsed.lines.push({
               itemNo: { text: itemNo, confidence: itemNo ? 68 : 0 },
               description: { text: desc, confidence: desc ? 65 : 0 },
@@ -1337,7 +1878,8 @@
             });
           }
         }
-
+        // 供主流程以「表頭分欄＋逐行辨識」重做表頭（比全頁 regex 準）
+        parsed.detailHeaderTop = headerIdx >= 0 ? Math.min(...rows[headerIdx].words.map((wd) => wd.bbox.y0)) : null;
         return parsed;
       }
 
@@ -1353,7 +1895,14 @@
         try {
           const workers = await ensureDualWorkers();
           const prepOpts = getPreprocessOptions();
-          const src = state.originalCanvas;
+          // v6：全頁「非破壞性」正規化（對比拉伸＋自動校正歪斜），不抹除任何格線
+          setStatus("全頁對比正規化與歪斜校正中...", 48);
+          const norm = normalizePage(state.originalCanvas);
+          const src = norm.canvas;
+          if (el.previewCanvas.width !== src.width || el.previewCanvas.height !== src.height) {
+            el.previewCanvas.width = src.width;
+            el.previewCanvas.height = src.height;
+          }
 
           // 重繪乾淨原圖至預覽畫布
           const pctx = el.previewCanvas.getContext("2d");
@@ -1366,6 +1915,13 @@
           let parsed;
           if (!grid) {
             parsed = await parseGridlessFallback(src, workers);
+            if (parsed.detailHeaderTop) {
+              // 無格線時也用表頭分欄逐行辨識；有結果才覆蓋全頁 regex 的值（信心度上限 74 → 黃底）
+              const hdr = await extractHeaderFields(src, gray, w, parsed.detailHeaderTop, workers, prepOpts);
+              ["poNumber", "vendorNo", "vendorName"].forEach((k) => {
+                if (hdr[k].text) parsed[k] = { ...hdr[k], confidence: Math.min(74, hdr[k].confidence) };
+              });
+            }
           } else {
             // 1. 解析表頭三欄
             setStatus("辨識表頭欄位（採購單號、廠商編號、廠商名稱）...", 58);
@@ -1425,21 +1981,37 @@
 
                 if (role === "itemDesc") {
                   // 合併儲存格自動拆行：第 1 行料號 (PSM 7 / eng)，第 2~N 行品名 (PSM 6 / chi_tra+eng)
-                  const bands = splitTextBands(src, cellRect, prepOpts.trim);
+                  const bands = splitTextBands(src, cellRect, prepOpts.trim, true);
                   if (bands.length >= 2) {
-                    const itemCanvas = preprocessCellCanvas(src, bands[0], { ...prepOpts, trim: 0 });
-                    lineObj.itemNo = await recognizeField(itemCanvas, "itemNo", workers, `明細#${r}-料號`);
+                    lineObj.itemNo = await recognizeShortField(src, bands[0], "itemNo", workers, prepOpts, `明細#${r}-料號`, 0);
 
-                    const descTop = bands[1].y;
-                    const lastBand = bands[bands.length - 1];
-                    const descRect = {
-                      x: bands[1].x,
-                      y: descTop,
-                      w: bands[1].w,
-                      h: (lastBand.y + lastBand.h) - descTop
+                    // v6：品名每一行獨立以 PSM 7 集成辨識，再無空白串接（實測整塊 PSM 6 會漏字、插空白）
+                    const parts = [];
+                    for (let k = 1; k < bands.length; k++) {
+                      const pr = await recognizeLineEnsemble(src, bands[k], workers, `明細#${r}-品名第${k}行`);
+                      if (isNoiseLine(pr)) {
+                        state.debugSnippets.push({ label: `明細#${r}-品名第${k}行（判定為雜訊已略過，請目視確認）`, dataUrl: "", text: pr.text, confidence: pr.confidence });
+                        continue;
+                      }
+                      parts.push(pr);
+                    }
+                    const jd = joinDescParts(parts);
+                    const lead = jd.text.match(/^([A-Z]{1,4}-?\d{4,}[A-Z0-9-]*)\s*(.+)$/);
+                    if (lead && !FIELD_VALIDATORS.itemNo(lineObj.itemNo.text || "")) {
+                      lineObj.itemNo = { text: lead[1], confidence: 60 };
+                      jd.text = lead[2];
+                    }
+                    const joined = jd.text;
+                    if (jd.notes.length) state.debugSnippets.push({ label: `明細#${r}-品名（${jd.notes.join("、")}）`, dataUrl: "", text: joined, confidence: 70 });
+                    const minConf = Math.min(...parts.map((x) => x.confidence));
+                    const notes = parts.flatMap((x) => (x.doubtful || []).map((d) => d.cands.join("/")));
+                    let descConf = parts.some((x) => !x.text) ? Math.min(minConf, 50) : minConf;
+                    if (jd.suspects.length) descConf = Math.min(descConf, 65);
+                    lineObj.description = {
+                      text: jd.text,
+                      confidence: descConf,
+                      note: [notes.length ? `存疑字候選：${notes.join("、")}` : "", jd.suspects.join("、")].filter(Boolean).join("｜")
                     };
-                    const descCanvas = preprocessCellCanvas(src, descRect, { ...prepOpts, trim: 0 });
-                    lineObj.description = await recognizeField(descCanvas, "description", workers, `明細#${r}-品名規格`);
                   } else {
                     const fullCellCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
                     const rawDesc = await recognizeField(fullCellCanvas, "description", workers, `明細#${r}-品號品名`);
@@ -1452,11 +2024,9 @@
                     }
                   }
                 } else if (role === "qty") {
-                  const qtyCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
-                  lineObj.quantity = await recognizeField(qtyCanvas, "qty", workers, `明細#${r}-數量`);
+                  lineObj.quantity = await recognizeShortField(src, cellRect, "qty", workers, prepOpts, `明細#${r}-數量`, prepOpts.trim);
                 } else if (role === "uom") {
-                  const uomCanvas = preprocessCellCanvas(src, cellRect, prepOpts);
-                  lineObj.uom = await recognizeField(uomCanvas, "uom", workers, `明細#${r}-單位`);
+                  lineObj.uom = await recognizeShortField(src, cellRect, "uom", workers, prepOpts, `明細#${r}-單位`, prepOpts.trim);
                 }
               }
 
@@ -1479,7 +2049,7 @@
           // 自動填入預設表單欄位＋渲染除錯預覽
           fillDefaultFormFields(parsed);
           renderDebugSnippets();
-          setStatus(`掃描完成！已自動填入表頭與 ${parsed.lines.length} 筆明細，請目視核對（特別留意黃底欄位）後勾選覆核。`, 100);
+          setStatus(`掃描完成（歪斜校正 ${norm.angle.toFixed(2)}°）！已自動填入表頭與 ${parsed.lines.length} 筆明細，請目視核對（特別留意黃底欄位）後勾選覆核。`, 100);
         } catch (err) {
           console.error(err);
           setStatus("掃描過程發生錯誤：" + err.message, 0);
@@ -1495,7 +2065,7 @@
         const val = (fieldObj && fieldObj.text) || "";
         const conf = (fieldObj && fieldObj.confidence) || 0;
         inputEl.value = val;
-        inputEl.title = `OCR 信心度：${conf}%`;
+        inputEl.title = `OCR 信心度：${conf}%${fieldObj && fieldObj.note ? "｜" + fieldObj.note : ""}`;
         inputEl.classList.toggle("needs-check", !val || conf < 75);
       }
 
@@ -1530,7 +2100,7 @@
         }
         const tr = document.createElement("tr");
         const warn = (obj) => (!obj || !obj.text || (obj.confidence || 0) < 75) ? "needs-check" : "";
-        const title = (obj) => `OCR 信心度：${(obj && obj.confidence) || 0}%`;
+        const title = (obj) => escapeHtml(`OCR 信心度：${(obj && obj.confidence) || 0}%${obj && obj.note ? "｜" + obj.note : ""}`);
 
         tr.innerHTML = `
           <td class="row-idx" style="text-align:center;"></td>
@@ -1577,7 +2147,7 @@
           div.className = "debug-item";
           div.innerHTML = `
             <div><strong>${escapeHtml(item.label)}</strong>（信心度 ${item.confidence}%）</div>
-            <img src="${item.dataUrl}" alt="${escapeHtml(item.label)}" />
+            ${item.dataUrl ? `<img src="${item.dataUrl}" alt="${escapeHtml(item.label)}" />` : ""}
             <div>結果：<code>${escapeHtml(item.text || "(空)")}</code></div>
           `;
           el.debugContainer.appendChild(div);
