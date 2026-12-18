@@ -6,7 +6,7 @@
   <!-- 資安：限制腳本/連線來源，避免單據影像被外送到未授權主機 -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
-  <title>BC 紙本收貨單 OCR 掃描系統 (v6.2 手機照片強化版)</title>
+  <title>BC 紙本收貨單 OCR 掃描系統 (v6.3 單號＋動態明細版)</title>
   <style>
     :root {
       --primary: #1a56db;
@@ -326,9 +326,9 @@
   <div class="container">
     <header>
       <div>
-        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v6.2 手機照片強化版</span></h1>
+        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v6.3 單號＋動態明細版</span></h1>
         <div style="font-size:0.83rem;color:#6b7280;margin-top:2px;">
-          資料最小化：僅擷取採購單號、廠商資訊、料號、品名規格、數量與單位；略過單價／折扣／稅額／金額／到貨日
+          資料最小化：僅擷取採購單號、料號、品名規格、數量與單位；略過單價／折扣／稅額／金額／到貨日
         </div>
       </div>
       <div style="font-size:0.82rem;color:#374151;text-align:right;">
@@ -415,19 +415,10 @@
           <span style="font-size:0.78rem;color:#92400e;font-weight:normal;">黃底＝信心度低於 75% 或空白，請優先核對</span>
         </h2>
 
-        <div class="form-grid-3">
-          <div class="control-group">
-            <label for="poNumber">採購單號 (PO No.)</label>
-            <input id="poNumber" type="text" placeholder="例：33126080008" />
-          </div>
-          <div class="control-group">
-            <label for="vendorNo">廠商編號 (Vendor No.)</label>
-            <input id="vendorNo" type="text" placeholder="例：120000015" />
-          </div>
-          <div class="control-group">
-            <label for="vendorName">廠商名稱 (Vendor Name)</label>
-            <input id="vendorName" type="text" placeholder="例：佳益城企業有限公司" />
-          </div>
+        <div class="control-group" style="max-width:360px;margin-bottom:14px;">
+          <label for="poNumber">採購單號 (PO No.)</label>
+          <input id="poNumber" type="text" placeholder="例：33126080008" inputmode="numeric" />
+          <small style="color:#6b7280;">廠商資訊由 BC 依採購單號帶出，不由 OCR 擷取（資料最小化）</small>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
@@ -460,7 +451,7 @@
         <div class="verify-box">
           <label>
             <input id="manualVerifyCheckbox" type="checkbox" style="margin-top:3px;width:18px;height:18px;" />
-            <span>我已以目視逐一核對紙本單據與上述所有自動填入欄位（採購單號、廠商資訊、料號、品名規格、實收數量與單位）完全無誤，確認僅執行「收貨」過帳。</span>
+            <span>我已以目視逐一核對紙本單據與上述所有自動填入欄位（採購單號、料號、品名規格、實收數量與單位）完全無誤，確認僅執行「收貨」過帳。</span>
           </label>
           <div class="meta-line">
             <span>冪等防呆 Request ID：<code id="requestIdDisplay">-</code></span>
@@ -521,6 +512,9 @@
         }
       ];
 
+      // 表頭要擷取的欄位（預設只取採購單號；若日後需要可加入 "vendorNo"、"vendorName"）
+      const HEADER_FIELDS = ["poNumber"];
+
       const state = {
         loadedMode: null,
         workerEng: null,
@@ -554,8 +548,6 @@
         statusText: document.getElementById("statusText"),
         previewCanvas: document.getElementById("previewCanvas"),
         poNumber: document.getElementById("poNumber"),
-        vendorNo: document.getElementById("vendorNo"),
-        vendorName: document.getElementById("vendorName"),
         linesBody: document.getElementById("receivingLinesBody"),
         btnAddRow: document.getElementById("btnAddRow"),
         requestIdDisplay: document.getElementById("requestIdDisplay"),
@@ -1070,6 +1062,17 @@
           }
         }
         return [...new Set(out)];
+      }
+
+      // 格內墨跡比例（內縮後深色像素佔比），用來判定空白格／空白列，空白就不送 OCR
+      function cellInkRatio(srcCanvas, rect, trim) {
+        const t = Math.max(trim, Math.round(Math.min(rect.w, rect.h) * 0.08));
+        const sx = Math.max(0, Math.round(rect.x + t)), sy = Math.max(0, Math.round(rect.y + t));
+        const sw = Math.max(1, Math.round(rect.w - 2 * t)), sh = Math.max(1, Math.round(rect.h - 2 * t));
+        const d = srcCanvas.getContext("2d", { willReadFrequently: true }).getImageData(sx, sy, sw, sh).data;
+        let dark = 0;
+        for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 140) dark++;
+        return dark / (sw * sh);
       }
 
       // 雜訊行判定：信心度 < 45、不含中文、且 ≤ 3 字（例：陰影或斜格線殘影被讀成 "ma"）
@@ -1623,7 +1626,7 @@
           { key: "poNumber", re: /(採購|訂購)單?號|PO\.?No/i },
           { key: "vendorNo", re: /(廠商|供應商)編號|廠編|VendorNo/i },
           { key: "vendorName", re: /(廠商|供應商)名稱|VendorName/i }
-        ];
+        ].filter((lb) => HEADER_FIELDS.includes(lb.key));
         const STOP = /電話|傳真|聯絡|日期|幣|稅|地址|編號|名稱|單號/;
 
         for (const row of rows) {
@@ -1689,6 +1692,7 @@
         };
 
         for (let c = 0; c < headerCols.length; c++) {
+          if (HEADER_FIELDS.every((k) => result[k].text)) break;   // 需要的欄位都找到 → 不再辨識其他欄
           const colRect = headerCols[c];
           const bands = splitTextBands(srcCanvas, colRect, 2);
 
@@ -1712,7 +1716,7 @@
             if (/(採購|訂購)單?號|PO\.?No/i.test(label)) field = "poNumber";
             else if (/(廠商|供應商)?編號|廠編|VendorNo/i.test(label)) field = "vendorNo";
             else if (/(廠商|供應商)?名稱|VendorName/i.test(label)) field = "vendorName";
-            if (!field || result[field].text) continue;
+            if (!field || !HEADER_FIELDS.includes(field) || result[field].text) continue;
 
             if (field === "vendorName") {
               // 廠商名稱直接取同一行冒號後文字（chi_tra 整行辨識已足夠準確）
@@ -1753,11 +1757,11 @@
         }
 
         // v6.2 備援：分欄法漏欄時，對整個表頭區做稀疏文字辨識，直接找「標籤 → 同列右側的值」
-        if (!result.poNumber.text || !result.vendorNo.text || !result.vendorName.text) {
+        if (HEADER_FIELDS.some((k) => !result[k].text)) {
           setStatus("表頭分欄未完整命中，改用「標籤定位」備援解析表頭...", 62);
           const hdrAll = await headerAnchorFallback(srcCanvas, headerBottom, workers, prepOpts);
           result.rects.push(hdrAll.region);   // 預覽圖改框出整個表頭搜尋區
-          ["poNumber", "vendorNo", "vendorName"].forEach((k) => {
+          HEADER_FIELDS.forEach((k) => {
             if (!result[k].text && hdrAll[k].text) result[k] = hdrAll[k];
           });
         }
@@ -1844,9 +1848,9 @@
 
         const parsed = {
           poNumber: pickRegex(/(?:採購單號|訂購單號|P\.?O\.?\s*No\.?)[:：\s]*([0-9]{7,14})/i),
-          vendorNo: pickRegex(/(?:廠商編號|供應商編號|廠\s*編)[:：\s]*([0-9]{6,12})/i),
+          vendorNo: HEADER_FIELDS.includes("vendorNo") ? pickRegex(/(?:廠商編號|供應商編號|廠\s*編)[:：\s]*([0-9]{6,12})/i) : { text: "", confidence: 0 },
           // 只認「名稱」標籤，避免誤抓「廠商電話／廠商傳真」；遇到兩個以上空白（下一欄）即截斷
-          vendorName: pickRegex(/(?:廠商名稱|供應商名稱|Vendor\s*Name)[:：\s]*([^\n\r]{2,40}?)(?:\s{2,}|[\n\r]|$)/i),
+          vendorName: HEADER_FIELDS.includes("vendorName") ? pickRegex(/(?:廠商名稱|供應商名稱|Vendor\s*Name)[:：\s]*([^\n\r]{2,40}?)(?:\s{2,}|[\n\r]|$)/i) : { text: "", confidence: 0 },
           lines: []
         };
         // 廠商名稱常黏到右側欄位文字（例：「…有限公司 聯絡人: 稅率: 5%」）→ 依公司後綴或下一個標籤截斷
@@ -2075,13 +2079,13 @@
             if (parsed.detailHeaderTop) {
               // 無格線時也用表頭分欄逐行辨識；有結果才覆蓋全頁 regex 的值（信心度上限 74 → 黃底）
               const hdr = await extractHeaderFields(src, gray, w, parsed.detailHeaderTop, workers, prepOpts);
-              ["poNumber", "vendorNo", "vendorName"].forEach((k) => {
+              HEADER_FIELDS.forEach((k) => {
                 if (hdr[k].text) parsed[k] = { ...hdr[k], confidence: Math.min(74, hdr[k].confidence) };
               });
             }
           } else {
             // 1. 解析表頭三欄
-            setStatus("辨識表頭欄位（採購單號、廠商編號、廠商名稱）...", 58);
+            setStatus("辨識表頭欄位（採購單號）...", 58);
             const hdr = await extractHeaderFields(src, gray, w, grid.tableTop, workers, prepOpts);
 
             // 在預覽畫布畫出表頭藍虛線框
@@ -2114,6 +2118,16 @@
                 quantity: { text: "", confidence: 0 },
                 uom: { text: "", confidence: 0 }
               };
+
+              const descIdx = colRoles.indexOf("itemDesc");
+              if (descIdx >= 0) {
+                const dRect = { x: grid.vLines[descIdx], y: y0, w: grid.vLines[descIdx + 1] - grid.vLines[descIdx], h: rh };
+                if (cellInkRatio(src, dRect, prepOpts.trim) < 0.004) {
+                  pctx.fillStyle = "rgba(156, 163, 175, 0.18)";
+                  pctx.fillRect(grid.vLines[0], y0, grid.vLines[grid.vLines.length - 1] - grid.vLines[0], rh);
+                  continue;   // 空白列
+                }
+              }
 
               for (let c = 0; c < colRoles.length; c++) {
                 const role = colRoles[c];
@@ -2188,7 +2202,8 @@
               }
 
               // 濾除完全空白列或頁尾合計列
-              const hasContent = lineObj.itemNo.text || lineObj.description.text || lineObj.quantity.text;
+              // 有料號或品名才算一筆（只有數量的列多半是雜點或頁尾）
+              const hasContent = lineObj.itemNo.text || lineObj.description.text;
               const isFooter = /合計|總計|簽名|核准|製表/.test(lineObj.description.text);
               if (hasContent && !isFooter) {
                 lines.push(lineObj);
@@ -2228,8 +2243,6 @@
 
       function fillDefaultFormFields(parsed) {
         applyFieldValue(el.poNumber, parsed.poNumber);
-        applyFieldValue(el.vendorNo, parsed.vendorNo);
-        applyFieldValue(el.vendorName, parsed.vendorName);
 
         el.linesBody.innerHTML = "";
         if (!parsed.lines || !parsed.lines.length) {
@@ -2289,7 +2302,7 @@
       }
 
       // 表頭手動編輯後也取消黃底
-      [el.poNumber, el.vendorNo, el.vendorName].forEach((inp) => {
+      [el.poNumber].forEach((inp) => {
         inp.addEventListener("input", () => inp.classList.remove("needs-check"));
       });
 
@@ -2338,9 +2351,7 @@
           manuallyVerified: true,
           verifiedAt: new Date().toISOString(),
           purchaseHeader: {
-            poNumber: el.poNumber.value.trim(),
-            vendorNo: el.vendorNo.value.trim(),
-            vendorName: el.vendorName.value.trim()
+            poNumber: el.poNumber.value.trim()
           },
           purchaseLines: lines
         };
@@ -2352,9 +2363,7 @@
 
       function resetForm() {
         el.poNumber.value = "";
-        el.vendorNo.value = "";
-        el.vendorName.value = "";
-        [el.poNumber, el.vendorNo, el.vendorName].forEach((i) => i.classList.remove("needs-check"));
+        el.poNumber.classList.remove("needs-check");
         el.linesBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#6b7280;padding:18px;">尚未掃描單據，辨識完成後將自動填入明細。</td></tr>';
         el.manualVerify.checked = false;
         el.payloadBox.classList.add("hidden");
