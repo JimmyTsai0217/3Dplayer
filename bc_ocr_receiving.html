@@ -6,7 +6,7 @@
   <!-- 資安：限制腳本/連線來源，避免單據影像被外送到未授權主機 -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
-  <title>BC 紙本收貨單 OCR 掃描系統 (v6.3 單號＋動態明細版)</title>
+  <title>BC 紙本收貨單 OCR 掃描系統 (v6.4 中英文單位版)</title>
   <style>
     :root {
       --primary: #1a56db;
@@ -326,7 +326,7 @@
   <div class="container">
     <header>
       <div>
-        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v6.3 單號＋動態明細版</span></h1>
+        <h1>BC 紙本收貨單 OCR 掃描系統 <span class="badge">v6.4 中英文單位版</span></h1>
         <div style="font-size:0.83rem;color:#6b7280;margin-top:2px;">
           資料最小化：僅擷取採購單號、料號、品名規格、數量與單位；略過單價／折扣／稅額／金額／到貨日
         </div>
@@ -511,6 +511,17 @@
           corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0"
         }
       ];
+
+      // 單位清單：英文代碼＋常見中文單位（可依公司 BC「單位」主檔增補）
+      const UOM_EN = ["PC", "PCS", "EA", "SET", "KG", "G", "MG", "T", "M", "CM", "MM", "KM", "M2", "M3", "L", "ML",
+        "BOX", "CTN", "CS", "ROLL", "RL", "PK", "PKG", "PR", "PAIR", "DZ", "SHT", "LOT", "BAG", "BTL", "CAN", "DR",
+        "GAL", "LB", "FT", "IN", "YD", "UNIT", "UN", "HR"];
+      const UOM_ZH = ["個", "支", "只", "隻", "組", "套", "箱", "包", "片", "張", "公斤", "公克", "克", "噸", "米", "公尺", "公分",
+        "捲", "卷", "桶", "瓶", "罐", "台", "臺", "件", "雙", "對", "打", "盒", "袋", "條", "根", "顆", "粒", "本", "批", "式",
+        "塊", "粒", "具", "部", "座", "把", "枚", "才", "坪", "碼", "尺", "呎", "磅", "升", "公升", "毫升", "令", "綑", "捆"];
+      const UOM_ALL = new Set([...UOM_EN, ...UOM_ZH]);
+      // 單字單位常見誤認（辨識結果本身不是單位時才套用，且一律保持黃底）
+      const UOM_CONFUSION = { "文": "支", "固": "個", "佃": "個", "細": "組", "相": "箱" };
 
       // 表頭要擷取的欄位（預設只取採購單號；若日後需要可加入 "vendorNo"、"vendorName"）
       const HEADER_FIELDS = ["poNumber"];
@@ -877,6 +888,24 @@
               load_freq_dawg: "0"
             }
           },
+          uomZh: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "7",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
+          uomZhChar: {
+            worker: workers.workerChi,
+            params: {
+              tessedit_pageseg_mode: "10",
+              tessedit_char_whitelist: "",
+              load_system_dawg: "0",
+              load_freq_dawg: "0"
+            }
+          },
           vendorName: {
             worker: workers.workerChi,
             params: {
@@ -941,6 +970,9 @@
           );
         } else if (fieldType === "qty") {
           text = normalizeQty(text).value;
+        } else if (fieldType === "uomZh" || fieldType === "uomZhChar") {
+          // 中文單位：去空白、去框線殘影符號；英文字母轉大寫
+          text = text.replace(/[\s|｜\[\]()（）_.,:：'"`~\-—]/g, "").toUpperCase();
         } else if (fieldType === "uom") {
           const map = { P0: "PC", PO: "PC", PG: "PC", PQ: "PC", P5: "PCS", PGS: "PCS" };
           const upper = text.replace(/[^A-Z]/g, "");
@@ -986,7 +1018,7 @@
       const FIELD_VALIDATORS = {
         itemNo: (t) => /^[A-Z]{1,4}-?\d{4,}[A-Z0-9-]*$/.test(t),
         qty: (t) => /^\d+(\.\d+)?$/.test(t) && Number(t) > 0,
-        uom: (t) => /^(PC|PCS|EA|SET|KG|G|M|CM|MM|BOX|CTN|ROLL|PK|PR|L)$/.test(t)
+        uom: (t) => UOM_ALL.has(t)
       };
       async function recognizeShortField(srcCanvas, rect, fieldType, workers, prepOpts, debugLabel, firstTrim) {
         const tries = [
@@ -1079,6 +1111,67 @@
       function isNoiseLine(r) {
         const t = (r.text || "").replace(/\s/g, "");
         return r.confidence < 45 && !/[\u3400-\u9fff]/.test(t) && t.length <= 3;
+      }
+
+      // 依墨跡找出格內文字外框（排除貼邊的格線殘影），回傳緊貼文字、四周留 35% 字高的裁切框
+      function inkBBox(srcCanvas, rect, trim) {
+        const sx = Math.max(0, Math.round(rect.x + trim)), sy = Math.max(0, Math.round(rect.y + trim));
+        const sw = Math.max(1, Math.round(rect.w - 2 * trim)), sh = Math.max(1, Math.round(rect.h - 2 * trim));
+        const d = srcCanvas.getContext("2d", { willReadFrequently: true }).getImageData(sx, sy, sw, sh).data;
+        const colN = new Uint16Array(sw), rowN = new Uint16Array(sh);
+        for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+          const i = (y * sw + x) * 4;
+          if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 150) { colN[x]++; rowN[y]++; }
+        }
+        // 幾乎整欄/整列都是黑的 → 視為格線殘影，不列入文字範圍
+        const okC = (x) => colN[x] > 0 && colN[x] < sh * 0.8, okR = (y) => rowN[y] > 0 && rowN[y] < sw * 0.8;
+        let x0 = 0; while (x0 < sw && !okC(x0)) x0++;
+        let x1 = sw - 1; while (x1 > x0 && !okC(x1)) x1--;
+        let y0 = 0; while (y0 < sh && !okR(y0)) y0++;
+        let y1 = sh - 1; while (y1 > y0 && !okR(y1)) y1--;
+        if (x0 >= x1 || y0 >= y1) return null;
+        const m = Math.round((y1 - y0) * 0.35) + 2;
+        return { x: sx + Math.max(0, x0 - m), y: sy + Math.max(0, y0 - m), w: Math.min(sw, x1 - x0 + 2 * m), h: Math.min(sh, y1 - y0 + 2 * m) };
+      }
+
+      // 單位辨識：①英文白名單（PC/KG/SET…）②繁中模型（個/支/箱…）③換前處理重試；
+      //          結果必須在單位清單內才給高信心度，否則保留原字但標黃
+      async function recognizeUom(srcCanvas, rect, workers, prepOpts, debugLabel) {
+        // 單位欄通常很窄：內縮量上限為欄寬 8%，避免校正滑桿調高時把字裁掉
+        const trim = Math.min(prepOpts.trim, Math.round(rect.w * 0.08), Math.round(rect.h * 0.12));
+        if (cellInkRatio(srcCanvas, rect, trim) < 0.002) return { text: "", confidence: 0 };
+        // 單一字（例：支）放在寬格子裡不易辨識 → 先依墨跡裁緊；依字高把放大後的字高調到約 60px
+        const tight = inkBBox(srcCanvas, rect, trim);
+        const r2 = tight || rect;
+        const t2 = tight ? 0 : trim;
+        const fit = tight ? Math.max(2, Math.min(6, 60 / Math.max(8, tight.h * 0.6))) : prepOpts.scale;
+        const variants = [
+          { ...prepOpts, trim: t2, scale: fit },
+          { ...prepOpts, trim: t2, binarize: false, scale: fit },
+          { ...prepOpts, trim: t2, fixedThreshold: 170, scale: Math.max(2, fit * 0.8) },
+          { ...prepOpts, trim, scale: 3.0 }     // 最後退回整格（裁緊判斷錯誤時的保險）
+        ];
+        const cands = [];
+        for (let i = 0; i < variants.length; i++) {
+          const cvs = preprocessCellCanvas(srcCanvas, i === variants.length - 1 ? rect : r2, variants[i]);
+          for (const ft of ["uom", "uomZh", "uomZhChar"]) {
+            const r = await recognizeField(cvs, ft, workers);
+            if (!r.text) continue;
+            cands.push({ ...r, ft, v: i, cvs });
+            if (UOM_ALL.has(r.text) && r.confidence >= 70) {
+              const conf = i === 0 ? r.confidence : Math.min(r.confidence, 74);   // 靠重試取得 → 標黃
+              state.debugSnippets.push({ label: `${debugLabel}（${ft === "uom" ? "英文" : "中文"}單位｜第 ${i + 1} 版前處理）`, dataUrl: cvs.toDataURL("image/png"), text: r.text, confidence: conf });
+              return { text: r.text, confidence: conf };
+            }
+          }
+        }
+        // 清單內但信心度低 → 取信心度最高者；都不在清單內 → 保留最可能的原字，強制黃底
+        cands.forEach((c) => { if (!UOM_ALL.has(c.text) && UOM_CONFUSION[c.text]) { c.note = `「${c.text}」依常見誤認改為「${UOM_CONFUSION[c.text]}」`; c.text = UOM_CONFUSION[c.text]; } });
+        const valid = cands.filter((c) => UOM_ALL.has(c.text)).sort((a, b) => b.confidence - a.confidence);
+        const pick = valid[0] || cands.sort((a, b) => b.confidence - a.confidence)[0];
+        const out = pick ? { text: pick.text, confidence: Math.min(valid[0] ? 70 : 40, pick.confidence), note: pick.note || (valid[0] ? "" : "單位不在清單內，請確認") } : { text: "", confidence: 0 };
+        state.debugSnippets.push({ label: `${debugLabel}（候選：${cands.map((c) => c.text).join(" / ") || "無"}）`, dataUrl: pick ? pick.cvs.toDataURL("image/png") : "", text: out.text, confidence: out.confidence });
+        return out;
       }
 
       // 數量正規化：去千分位；偵測「1.000 / 2.000」這類可能把逗號讀成點的歧義
@@ -2005,7 +2098,7 @@
             const qtyRect = colRect("qty") || unionRect(bk.qtyWords);
             const uomRect = colRect("uom") || unionRect(bk.uomWords);
             const qty = qtyRect ? await recognizeShortField(srcCanvas, qtyRect, "qty", workers, prepOpts, `無格線#${n + 1}-數量`, 0) : { text: "", confidence: 0 };
-            const uom = uomRect ? await recognizeShortField(srcCanvas, uomRect, "uom", workers, prepOpts, `無格線#${n + 1}-單位`, 0) : { text: "", confidence: 0 };
+            const uom = uomRect ? await recognizeUom(srcCanvas, uomRect, workers, { ...prepOpts, trim: 0 }, `無格線#${n + 1}-單位`) : { text: "", confidence: 0 };
             const notes = parts.flatMap((x) => (x.doubtful || []).map((d) => d.cands.join("/")));
             // 無格線模式一律上限 74 → 全部黃底，強制人工逐欄核對
             const cap = (o) => ({ ...o, confidence: Math.min(74, o.confidence || 0) });
@@ -2197,7 +2290,7 @@
                 } else if (role === "qty") {
                   lineObj.quantity = await recognizeShortField(src, cellRect, "qty", workers, prepOpts, `明細#${r}-數量`, prepOpts.trim);
                 } else if (role === "uom") {
-                  lineObj.uom = await recognizeShortField(src, cellRect, "uom", workers, prepOpts, `明細#${r}-單位`, prepOpts.trim);
+                  lineObj.uom = await recognizeUom(src, cellRect, workers, prepOpts, `明細#${r}-單位`);
                 }
               }
 
