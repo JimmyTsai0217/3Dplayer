@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- 資安：CSP 不允許 inline script／style；只允許本機檔案與鎖定版本的 CDN -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>星光奇境 小小光影守護者（原型）</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+TC:wght@500;900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<video id="vid" playsinline muted></video>
+
+<!-- 開始畫面：選關卡、模式、輸入方式 -->
+<div class="ov" id="menu">
+  <div class="card">
+    <h1>星光奇境</h1>
+    <p class="sub">小小光影守護者（原型，第 1～5 關）</p>
+
+    <div id="levelList" class="levels" role="group" aria-label="關卡"></div>
+
+    <div class="modes" role="group" aria-label="遊戲模式">
+      <button id="modeSprout" class="mode" aria-pressed="true">星芽模式</button>
+      <button id="modeStar" class="mode" aria-pressed="false">星辰模式</button>
+    </div>
+    <p id="modeDesc" class="sub small"></p>
+    <p id="levelRule" class="small rule"></p>
+    <p id="guessed" class="small guessed"></p>
+
+    <p id="devInfo" class="small dev"></p>
+    <p id="inputHint" class="small sub"></p>
+    <div class="row inputs" role="group" aria-label="遊玩方式">
+      <button class="main" id="btnCam">手勢（投影＋鏡頭）</button>
+      <button id="btnMouse">滑鼠（電腦）</button>
+      <button id="btnTouch">觸控（手機／平板）</button>
+    </div>
+    <div id="status" role="status"></div>
+
+    <label>停留指向時間 <input type="range" id="rngDwell" min="0.3" max="1.5" step="0.1"> <b id="lblDwell"></b></label>
+    <label><input type="checkbox" id="chkSound"> 音效</label>
+    <label><input type="checkbox" id="chkPrev"> 顯示鏡頭小視窗</label>
+    <div id="best" class="small"></div>
+
+    <details>
+      <summary>隱私與安全說明</summary>
+      <ul>
+        <li>鏡頭畫面只在這台電腦的瀏覽器內辨識手部，不錄影、不上傳、不存檔。</li>
+        <li>只有按下「手勢」才會請求鏡頭權限；鏡頭使用中會顯示右下角的紅點，隨時可按「停止」。</li>
+        <li>切換分頁、結算、回選單或離開頁面時會自動釋放鏡頭。</li>
+        <li>辨識套件鎖定版本（MediaPipe tasks-vision 0.10.21），頁面以 CSP 限制只能從指定網址載入程式與模型。</li>
+        <li>本機只保存設定、最高分與校正值（localStorage），不含影像。</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<!-- 結算畫面 -->
+<div class="ov" id="result" hidden>
+  <div class="card">
+    <h2 id="resTitle"></h2>
+    <div id="resStars" class="stars" aria-label="星等"></div>
+    <p id="resScore" class="score"></p>
+    <p id="resInfo" class="sub"></p>
+    <div class="row">
+      <button class="main" id="btnAgain">再玩一次</button>
+      <button id="btnNext" hidden>下一關</button>
+      <button id="btnResultHome">回主選單</button>
+    </div>
+  </div>
+</div>
+
+<!-- 暫停選單 -->
+<div class="ov" id="pause" hidden>
+  <div class="card">
+    <h2>暫停</h2>
+    <div class="row">
+      <button class="main" id="btnResume">繼續（P）</button>
+      <button id="btnHome">回主選單</button>
+    </div>
+    <div class="row" id="camTools">
+      <button id="btnCalib">投影校正（C）</button>
+      <button id="btnClearCalib">清除校正</button>
+      <button id="btnStop">停止鏡頭</button>
+    </div>
+    <label id="camPick">鏡頭來源 <select id="selCam"></select></label>
+    <p class="sub small">按鍵：R 重玩 · C 校正 · M 左右鏡像 · V 鏡頭小視窗 · F 全螢幕 · P／Esc 暫停</p>
+  </div>
+</div>
+
+<div id="camOn" hidden><i></i><span id="camMsg">鏡頭使用中（僅本機運算）</span><button id="btnStop2">停止</button></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
