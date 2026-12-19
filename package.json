@@ -1,6 +1,0 @@
-{
-  "name": "starlight-level1",
-  "private": true,
-  "type": "module",
-  "scripts": { "test": "node --test tests/rules.test.mjs tests/levels.test.mjs" }
-}
